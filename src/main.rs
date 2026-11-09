@@ -3,120 +3,163 @@ mod lexer;
 mod parser;
 
 use evaluator::{GameAction, evaluate};
-use lexer::tokenize;
-use parser::parse;
-
-const SEMA_PROGRAM: &str = r#"
-// Welcome to Sema!
-// This program tests our comment system.
-
-/c
-    SEMA MAZE CHALLENGE
-    The character will move through the maze.
-    Comments should never be executed.
-c/
-
-set(score, 20) // Starting score
-set(bonus, 25)
-set(total, score + bonus)
-
-show("Welcome to Sema!")
-show(total)
-
-// Test conditions
-if (score > 50)
-    show("You win!")
-else
-    show("Try again!")
-end
-
-// Test repeat loops
-repeat(2)
-    move(left, 1)
-end
-
-// Test while loops
-set(steps, 0)
-
-while (steps < 4)
-    move(right, 1)
-    set(steps, steps + 1)
-end
-
-show("Maze section completed!")
-move(up, 2)
-"#;
+use parser::Parser;
 
 fn main() {
-    println!("========== SEMA PROGRAM ==========\n");
-    println!("{}", SEMA_PROGRAM);
+    let source = r#"
+        // =====================================
+        // SEMA ADVENTURE: THE TREASURE QUEST
+        // =====================================
 
-    println!("\n========== EXECUTION ==========");
+        show("Welcome to Sema Adventure!")
 
-    let tokens = match tokenize(SEMA_PROGRAM) {
+        const(MAX_SCORE, 100)
+        const(STARTING_LIVES, 3)
+        const(TREASURE_MAP, [10, 20, 30])
+
+        set(score, 50)
+        set(lives, STARTING_LIVES)
+        set(has_key, true)
+
+        show("Your adventure begins!")
+
+        // Explore the environment
+        move(right, 3)
+        move(up, 2)
+
+        // Collect treasure
+        set(score, score + TREASURE_MAP[0])
+        show(score)
+
+        // Check the player's progress
+        if (has_key and score < MAX_SCORE)
+            show("You found the key and can continue!")
+            move(right, 2)
+        else
+            show("You cannot continue yet!")
+        end
+
+        // Explore multiple locations
+        repeat(3)
+            move(up, 1)
+            show("Exploring...")
+        end
+
+        // Manage the player's inventory
+        set(inventory, ["key", "map"])
+        push(inventory, "treasure")
+        show(inventory)
+
+        // Calculate the final score
+        define(double_score, amount)
+            return(amount * 2)
+        end
+
+        set(final_score, double_score(score))
+        show(final_score)
+
+        show("Treasure quest completed!")
+    "#;
+
+    println!("========== SEMA ADVENTURE ==========\n");
+    println!("{}", source);
+    println!("\n========== EXECUTION EVENTS ==========\n");
+
+    let tokens = match lexer::tokenize(source) {
         Ok(tokens) => tokens,
         Err(error) => {
-            eprintln!("Lexer error: {}", error);
+            println!("Lexer error: {}", error);
             return;
         }
     };
 
-    let statements = match parse(&tokens) {
+    let mut parser = Parser::new(&tokens);
+
+    let statements = match parser.parse() {
         Ok(statements) => statements,
         Err(error) => {
-            eprintln!("Parser error: {}", error);
+            println!("Parser error: {}", error);
             return;
         }
     };
 
-    let actions = match evaluate(&statements) {
-        Ok(actions) => actions,
+    match evaluate(&statements) {
+        Ok(actions) => {
+            for (index, action) in actions.iter().enumerate() {
+                print!("{:03} | ", index + 1);
+
+                match action {
+                    GameAction::VariableCreated { name, value } => {
+                        println!("VARIABLE CREATED | {} = {:?}", name, value);
+                    }
+
+                    GameAction::VariableUpdated { name, value } => {
+                        println!("VARIABLE UPDATED | {} = {:?}", name, value);
+                    }
+
+                    GameAction::Show { value } => {
+                        println!("SHOW | {:?}", value);
+                    }
+
+                    GameAction::ConditionEvaluated { result } => {
+                        println!("CONDITION EVALUATED | {}", result);
+                    }
+
+                    GameAction::Move {
+                        direction,
+                        distance,
+                    } => {
+                        println!("PLAYER MOVES | {:?} by {}", direction, distance);
+                    }
+
+                    GameAction::LoopStarted { count } => {
+                        println!("LOOP STARTED | {} repetitions", count);
+                    }
+
+                    GameAction::LoopIteration { iteration, total } => {
+                        println!("LOOP ITERATION | {} of {}", iteration, total);
+                    }
+
+                    GameAction::LoopEnded { completed } => {
+                        println!("LOOP ENDED | completed: {}", completed);
+                    }
+
+                    GameAction::WhileStarted => {
+                        println!("WHILE LOOP STARTED");
+                    }
+
+                    GameAction::WhileIteration { iteration } => {
+                        println!("WHILE ITERATION | {}", iteration);
+                    }
+
+                    GameAction::WhileEnded { completed } => {
+                        println!("WHILE LOOP ENDED | completed: {}", completed);
+                    }
+
+                    GameAction::FunctionDefined { name } => {
+                        println!("FUNCTION DEFINED | {}", name);
+                    }
+
+                    GameAction::FunctionCalled { name } => {
+                        println!("FUNCTION CALLED | {}", name);
+                    }
+
+                    GameAction::FunctionReturned { name, value } => {
+                        println!("FUNCTION RETURNED | {} = {:?}", name, value);
+                    }
+
+                    GameAction::FunctionEnded { name } => {
+                        println!("FUNCTION ENDED | {}", name);
+                    }
+                }
+            }
+
+            println!("\n========== EXECUTION COMPLETED ==========");
+            println!("Total events: {}", actions.len());
+        }
+
         Err(error) => {
-            eprintln!("Execution error: {}", error);
-            return;
-        }
-    };
-
-    for action in actions {
-        match action {
-            GameAction::VariableCreated { name, value } => {
-                println!("Created variable: {} = {:?}", name, value);
-            }
-            GameAction::VariableUpdated { name, value } => {
-                println!("Updated variable: {} = {:?}", name, value);
-            }
-            GameAction::Show { value } => {
-                println!("Output: {:?}", value);
-            }
-            GameAction::ConditionEvaluated { result } => {
-                println!("Condition evaluated: {}", result);
-            }
-            GameAction::Move {
-                direction,
-                distance,
-            } => {
-                println!("Character moves {:?} by {} tiles", direction, distance);
-            }
-            GameAction::LoopStarted { count } => {
-                println!("Loop started: {} repetitions", count);
-            }
-            GameAction::LoopIteration { iteration, total } => {
-                println!("Loop iteration: {} of {}", iteration, total);
-            }
-            GameAction::LoopEnded => {
-                println!("Loop ended");
-            }
-            GameAction::WhileStarted => {
-                println!("While loop started");
-            }
-            GameAction::WhileIteration { iteration } => {
-                println!("While iteration: {}", iteration);
-            }
-            GameAction::WhileEnded => {
-                println!("While loop ended");
-            }
+            println!("Execution error: {}", error);
         }
     }
-
-    println!("\nSema program executed successfully!");
 }

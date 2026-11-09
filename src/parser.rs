@@ -1,14 +1,6 @@
 use crate::lexer::Token;
 
 #[derive(Debug, Clone, PartialEq)]
-pub enum Direction {
-    Up,
-    Down,
-    Left,
-    Right,
-}
-
-#[derive(Debug, Clone, PartialEq)]
 pub enum Operator {
     Add,
     Subtract,
@@ -21,16 +13,38 @@ pub enum Comparison {
     Equal,
     NotEqual,
     Less,
-    LessEqual,
     Greater,
+    LessEqual,
     GreaterEqual,
 }
 
 #[derive(Debug, Clone, PartialEq)]
+pub enum LogicalOperator {
+    And,
+    Or,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Direction {
+    Up,
+    Down,
+    Left,
+    Right,
+}
+
+#[derive(Debug, Clone)]
 pub enum Expr {
     Number(i64),
     String(String),
+    Boolean(bool),
     Variable(String),
+
+    Array(Vec<Expr>),
+
+    Index {
+        array: Box<Expr>,
+        index: Box<Expr>,
+    },
 
     Binary {
         left: Box<Expr>,
@@ -43,21 +57,43 @@ pub enum Expr {
         operator: Comparison,
         right: Box<Expr>,
     },
+
+    Logical {
+        left: Box<Expr>,
+        operator: LogicalOperator,
+        right: Box<Expr>,
+    },
+
+    Not(Box<Expr>),
+
+    FunctionCall {
+        name: String,
+        arguments: Vec<Expr>,
+    },
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone)]
 pub enum Statement {
     Set {
         name: String,
         value: Expr,
     },
 
-    Show {
+    Const {
+        name: String,
         value: Expr,
     },
 
+    SetIndex {
+        name: String,
+        index: Expr,
+        value: Expr,
+    },
+
+    Show(Expr),
+
     Move {
-        direction: Direction,
+        direction: Expr,
         distance: Expr,
     },
 
@@ -76,35 +112,54 @@ pub enum Statement {
         condition: Expr,
         body: Vec<Statement>,
     },
+
+    FunctionDefinition {
+        name: String,
+        parameters: Vec<String>,
+        body: Vec<Statement>,
+    },
+
+    FunctionCall {
+        name: String,
+        arguments: Vec<Expr>,
+    },
+
+    Return(Expr),
 }
 
-pub fn parse(tokens: &[Token]) -> Result<Vec<Statement>, String> {
-    let mut parser = Parser {
-        tokens,
-        position: 0,
-    };
-
-    parser.parse_statements(false)
-}
-
-struct Parser<'a> {
+pub struct Parser<'a> {
     tokens: &'a [Token],
     position: usize,
 }
 
 impl<'a> Parser<'a> {
+    pub fn new(tokens: &'a [Token]) -> Self {
+        Self {
+            tokens,
+            position: 0,
+        }
+    }
+
     fn current(&self) -> &Token {
         &self.tokens[self.position]
     }
 
-    fn advance(&mut self) {
-        if !matches!(self.current(), Token::Eof) {
+    fn advance(&mut self) -> Token {
+        let token = self.current().clone();
+
+        if self.position < self.tokens.len() - 1 {
             self.position += 1;
         }
+
+        token
+    }
+
+    fn check(&self, expected: &Token) -> bool {
+        self.current() == expected
     }
 
     fn expect(&mut self, expected: Token) -> Result<(), String> {
-        if self.current() == &expected {
+        if self.check(&expected) {
             self.advance();
             Ok(())
         } else {
@@ -116,23 +171,24 @@ impl<'a> Parser<'a> {
         }
     }
 
-    fn parse_statements(&mut self, inside_block: bool) -> Result<Vec<Statement>, String> {
+    pub fn parse(&mut self) -> Result<Vec<Statement>, String> {
+        self.parse_block(false)
+    }
+
+    fn parse_block(&mut self, stop_at_end: bool) -> Result<Vec<Statement>, String> {
         let mut statements = Vec::new();
 
-        loop {
-            match self.current() {
-                Token::Eof => {
-                    if inside_block {
-                        return Err("Expected 'end' to close the block".to_string());
-                    }
-
-                    break;
-                }
-
-                Token::Else | Token::End => break,
-
-                _ => statements.push(self.parse_statement()?),
+        while !self.check(&Token::Eof) {
+            if stop_at_end && self.check(&Token::End) {
+                break;
             }
+
+            if self.check(&Token::Else) {
+                break;
+            }
+
+            let statement = self.parse_statement()?;
+            statements.push(statement);
         }
 
         Ok(statements)
@@ -141,29 +197,47 @@ impl<'a> Parser<'a> {
     fn parse_statement(&mut self) -> Result<Statement, String> {
         match self.current() {
             Token::Set => self.parse_set(),
+            Token::Const => self.parse_const(),
             Token::Show => self.parse_show(),
             Token::Move => self.parse_move(),
             Token::If => self.parse_if(),
             Token::Repeat => self.parse_repeat(),
             Token::While => self.parse_while(),
+            Token::Define => self.parse_function_definition(),
+            Token::Return => self.parse_return(),
 
-            token => Err(format!(
-                "Unexpected token at start of statement: {:?}",
-                token
-            )),
+            Token::Identifier(_) => self.parse_function_call(),
+
+            token => Err(format!("Unexpected token in statement: {:?}", token)),
         }
     }
 
     fn parse_set(&mut self) -> Result<Statement, String> {
-        self.advance();
+        self.expect(Token::Set)?;
         self.expect(Token::LeftParen)?;
 
-        let name = match self.current() {
-            Token::Identifier(name) => name.clone(),
-            _ => return Err("Expected a variable name".to_string()),
+        let name = match self.advance() {
+            Token::Identifier(name) => name,
+            token => {
+                return Err(format!("Expected variable name, found {:?}", token));
+            }
         };
 
-        self.advance();
+        if self.check(&Token::LeftBracket) {
+            self.advance();
+
+            let index = self.parse_expression()?;
+
+            self.expect(Token::RightBracket)?;
+            self.expect(Token::Comma)?;
+
+            let value = self.parse_expression()?;
+
+            self.expect(Token::RightParen)?;
+
+            return Ok(Statement::SetIndex { name, index, value });
+        }
+
         self.expect(Token::Comma)?;
 
         let value = self.parse_expression()?;
@@ -173,30 +247,58 @@ impl<'a> Parser<'a> {
         Ok(Statement::Set { name, value })
     }
 
-    fn parse_show(&mut self) -> Result<Statement, String> {
-        self.advance();
+    fn parse_const(&mut self) -> Result<Statement, String> {
+        self.expect(Token::Const)?;
         self.expect(Token::LeftParen)?;
+
+        let name = match self.advance() {
+            Token::Identifier(name) => name,
+            token => {
+                return Err(format!("Expected constant name, found {:?}", token));
+            }
+        };
+
+        let valid_name = name
+            .chars()
+            .next()
+            .map_or(false, |c| c.is_ascii_uppercase())
+            && name
+                .chars()
+                .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_');
+
+        if !valid_name {
+            return Err(format!(
+                "Invalid constant name '{}'. Constants must start with an uppercase letter and contain only uppercase letters, numbers, and underscores.",
+                name
+            ));
+        }
+
+        self.expect(Token::Comma)?;
 
         let value = self.parse_expression()?;
 
         self.expect(Token::RightParen)?;
 
-        Ok(Statement::Show { value })
+        Ok(Statement::Const { name, value })
+    }
+
+    fn parse_show(&mut self) -> Result<Statement, String> {
+        self.expect(Token::Show)?;
+        self.expect(Token::LeftParen)?;
+
+        let expression = self.parse_expression()?;
+
+        self.expect(Token::RightParen)?;
+
+        Ok(Statement::Show(expression))
     }
 
     fn parse_move(&mut self) -> Result<Statement, String> {
-        self.advance();
+        self.expect(Token::Move)?;
         self.expect(Token::LeftParen)?;
 
-        let direction = match self.current() {
-            Token::Up => Direction::Up,
-            Token::Down => Direction::Down,
-            Token::Left => Direction::Left,
-            Token::Right => Direction::Right,
-            _ => return Err("Expected a movement direction".to_string()),
-        };
+        let direction = self.parse_expression()?;
 
-        self.advance();
         self.expect(Token::Comma)?;
 
         let distance = self.parse_expression()?;
@@ -210,18 +312,18 @@ impl<'a> Parser<'a> {
     }
 
     fn parse_if(&mut self) -> Result<Statement, String> {
-        self.advance();
+        self.expect(Token::If)?;
         self.expect(Token::LeftParen)?;
 
         let condition = self.parse_expression()?;
 
         self.expect(Token::RightParen)?;
 
-        let then_branch = self.parse_statements(true)?;
+        let then_branch = self.parse_block(true)?;
 
-        let else_branch = if matches!(self.current(), Token::Else) {
+        let else_branch = if self.check(&Token::Else) {
             self.advance();
-            self.parse_statements(true)?
+            self.parse_block(true)?
         } else {
             Vec::new()
         };
@@ -236,14 +338,14 @@ impl<'a> Parser<'a> {
     }
 
     fn parse_repeat(&mut self) -> Result<Statement, String> {
-        self.advance();
+        self.expect(Token::Repeat)?;
         self.expect(Token::LeftParen)?;
 
         let count = self.parse_expression()?;
 
         self.expect(Token::RightParen)?;
 
-        let body = self.parse_statements(true)?;
+        let body = self.parse_block(true)?;
 
         self.expect(Token::End)?;
 
@@ -251,50 +353,174 @@ impl<'a> Parser<'a> {
     }
 
     fn parse_while(&mut self) -> Result<Statement, String> {
-        self.advance();
+        self.expect(Token::While)?;
         self.expect(Token::LeftParen)?;
 
         let condition = self.parse_expression()?;
 
         self.expect(Token::RightParen)?;
 
-        let body = self.parse_statements(true)?;
+        let body = self.parse_block(true)?;
 
         self.expect(Token::End)?;
 
         Ok(Statement::While { condition, body })
     }
 
-    fn parse_expression(&mut self) -> Result<Expr, String> {
-        self.parse_comparison()
-    }
+    fn parse_function_definition(&mut self) -> Result<Statement, String> {
+        self.expect(Token::Define)?;
+        self.expect(Token::LeftParen)?;
 
-    fn parse_comparison(&mut self) -> Result<Expr, String> {
-        let left = self.parse_addition()?;
-
-        let operator = match self.current() {
-            Token::EqualEqual => Comparison::Equal,
-            Token::NotEqual => Comparison::NotEqual,
-            Token::Less => Comparison::Less,
-            Token::LessEqual => Comparison::LessEqual,
-            Token::Greater => Comparison::Greater,
-            Token::GreaterEqual => Comparison::GreaterEqual,
-            _ => return Ok(left),
+        let name = match self.advance() {
+            Token::Identifier(name) => name,
+            token => {
+                return Err(format!("Expected function name, found {:?}", token));
+            }
         };
 
-        self.advance();
+        let mut parameters = Vec::new();
 
-        let right = self.parse_addition()?;
+        while self.check(&Token::Comma) {
+            self.advance();
 
-        Ok(Expr::Compare {
-            left: Box::new(left),
-            operator,
-            right: Box::new(right),
+            let parameter = match self.advance() {
+                Token::Identifier(parameter) => parameter,
+                token => {
+                    return Err(format!("Expected parameter name, found {:?}", token));
+                }
+            };
+
+            if parameters.contains(&parameter) {
+                return Err(format!(
+                    "Duplicate parameter '{}' in function '{}'",
+                    parameter, name
+                ));
+            }
+
+            parameters.push(parameter);
+        }
+
+        self.expect(Token::RightParen)?;
+
+        let body = self.parse_block(true)?;
+
+        self.expect(Token::End)?;
+
+        Ok(Statement::FunctionDefinition {
+            name,
+            parameters,
+            body,
         })
     }
 
+    fn parse_function_call(&mut self) -> Result<Statement, String> {
+        let name = match self.advance() {
+            Token::Identifier(name) => name,
+            _ => unreachable!(),
+        };
+
+        self.expect(Token::LeftParen)?;
+
+        let mut arguments = Vec::new();
+
+        if !self.check(&Token::RightParen) {
+            loop {
+                arguments.push(self.parse_expression()?);
+
+                if self.check(&Token::Comma) {
+                    self.advance();
+                } else {
+                    break;
+                }
+            }
+        }
+
+        self.expect(Token::RightParen)?;
+
+        Ok(Statement::FunctionCall { name, arguments })
+    }
+
+    fn parse_return(&mut self) -> Result<Statement, String> {
+        self.expect(Token::Return)?;
+        self.expect(Token::LeftParen)?;
+
+        let expression = self.parse_expression()?;
+
+        self.expect(Token::RightParen)?;
+
+        Ok(Statement::Return(expression))
+    }
+
+    fn parse_expression(&mut self) -> Result<Expr, String> {
+        self.parse_or()
+    }
+
+    fn parse_or(&mut self) -> Result<Expr, String> {
+        let mut expression = self.parse_and()?;
+
+        while self.check(&Token::Or) {
+            self.advance();
+
+            let right = self.parse_and()?;
+
+            expression = Expr::Logical {
+                left: Box::new(expression),
+                operator: LogicalOperator::Or,
+                right: Box::new(right),
+            };
+        }
+
+        Ok(expression)
+    }
+
+    fn parse_and(&mut self) -> Result<Expr, String> {
+        let mut expression = self.parse_comparison()?;
+
+        while self.check(&Token::And) {
+            self.advance();
+
+            let right = self.parse_comparison()?;
+
+            expression = Expr::Logical {
+                left: Box::new(expression),
+                operator: LogicalOperator::And,
+                right: Box::new(right),
+            };
+        }
+
+        Ok(expression)
+    }
+
+    fn parse_comparison(&mut self) -> Result<Expr, String> {
+        let mut expression = self.parse_addition()?;
+
+        loop {
+            let operator = match self.current() {
+                Token::EqualEqual => Comparison::Equal,
+                Token::NotEqual => Comparison::NotEqual,
+                Token::Less => Comparison::Less,
+                Token::Greater => Comparison::Greater,
+                Token::LessEqual => Comparison::LessEqual,
+                Token::GreaterEqual => Comparison::GreaterEqual,
+                _ => break,
+            };
+
+            self.advance();
+
+            let right = self.parse_addition()?;
+
+            expression = Expr::Compare {
+                left: Box::new(expression),
+                operator,
+                right: Box::new(right),
+            };
+        }
+
+        Ok(expression)
+    }
+
     fn parse_addition(&mut self) -> Result<Expr, String> {
-        let mut left = self.parse_multiplication()?;
+        let mut expression = self.parse_multiplication()?;
 
         loop {
             let operator = match self.current() {
@@ -307,63 +533,122 @@ impl<'a> Parser<'a> {
 
             let right = self.parse_multiplication()?;
 
-            left = Expr::Binary {
-                left: Box::new(left),
+            expression = Expr::Binary {
+                left: Box::new(expression),
                 operator,
                 right: Box::new(right),
             };
         }
 
-        Ok(left)
+        Ok(expression)
     }
 
     fn parse_multiplication(&mut self) -> Result<Expr, String> {
-        let mut left = self.parse_primary()?;
+        let mut expression = self.parse_unary()?;
 
         loop {
             let operator = match self.current() {
-                Token::Star => Operator::Multiply,
-                Token::Slash => Operator::Divide,
+                Token::Multiply => Operator::Multiply,
+                Token::Divide => Operator::Divide,
                 _ => break,
             };
 
             self.advance();
 
-            let right = self.parse_primary()?;
+            let right = self.parse_unary()?;
 
-            left = Expr::Binary {
-                left: Box::new(left),
+            expression = Expr::Binary {
+                left: Box::new(expression),
                 operator,
                 right: Box::new(right),
             };
         }
 
-        Ok(left)
+        Ok(expression)
+    }
+
+    fn parse_unary(&mut self) -> Result<Expr, String> {
+        if self.check(&Token::Not) {
+            self.advance();
+
+            return Ok(Expr::Not(Box::new(self.parse_unary()?)));
+        }
+
+        self.parse_primary()
     }
 
     fn parse_primary(&mut self) -> Result<Expr, String> {
-        match self.current() {
-            Token::Number(value) => {
-                let expression = Expr::Number(*value);
-                self.advance();
-                Ok(expression)
-            }
+        match self.advance() {
+            Token::Number(number) => Ok(Expr::Number(number)),
 
-            Token::String(value) => {
-                let expression = Expr::String(value.clone());
-                self.advance();
-                Ok(expression)
-            }
+            Token::String(string) => Ok(Expr::String(string)),
+
+            Token::True => Ok(Expr::Boolean(true)),
+
+            Token::False => Ok(Expr::Boolean(false)),
 
             Token::Identifier(name) => {
-                let expression = Expr::Variable(name.clone());
-                self.advance();
+                let mut expression = if self.check(&Token::LeftParen) {
+                    self.advance();
+
+                    let mut arguments = Vec::new();
+
+                    if !self.check(&Token::RightParen) {
+                        loop {
+                            arguments.push(self.parse_expression()?);
+
+                            if self.check(&Token::Comma) {
+                                self.advance();
+                            } else {
+                                break;
+                            }
+                        }
+                    }
+
+                    self.expect(Token::RightParen)?;
+
+                    Expr::FunctionCall { name, arguments }
+                } else {
+                    Expr::Variable(name)
+                };
+
+                while self.check(&Token::LeftBracket) {
+                    self.advance();
+
+                    let index = self.parse_expression()?;
+
+                    self.expect(Token::RightBracket)?;
+
+                    expression = Expr::Index {
+                        array: Box::new(expression),
+                        index: Box::new(index),
+                    };
+                }
+
                 Ok(expression)
+            }
+
+            Token::LeftBracket => {
+                let mut elements = Vec::new();
+
+                if !self.check(&Token::RightBracket) {
+                    loop {
+                        elements.push(self.parse_expression()?);
+
+                        if self.check(&Token::Comma) {
+                            self.advance();
+                        } else {
+                            break;
+                        }
+                    }
+                }
+
+                self.expect(Token::RightBracket)?;
+
+                Ok(Expr::Array(elements))
             }
 
             Token::LeftParen => {
-                self.advance();
-
                 let expression = self.parse_expression()?;
 
                 self.expect(Token::RightParen)?;
@@ -371,7 +656,7 @@ impl<'a> Parser<'a> {
                 Ok(expression)
             }
 
-            token => Err(format!("Expected an expression, found {:?}", token)),
+            token => Err(format!("Unexpected token in expression: {:?}", token)),
         }
     }
 }

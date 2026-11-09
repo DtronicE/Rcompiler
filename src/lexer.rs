@@ -1,33 +1,12 @@
-#[derive(Debug, PartialEq, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum Token {
-    // Values
+    Identifier(String),
     Number(i64),
     String(String),
-    Identifier(String),
-
-    // Arithmetic
-    Plus,
-    Minus,
-    Star,
-    Slash,
-
-    // Grouping and access
-    LeftParen,
-    RightParen,
-    Comma,
-    Dot,
-
-    // Comparisons
-    Equal,
-    EqualEqual,
-    NotEqual,
-    Less,
-    LessEqual,
-    Greater,
-    GreaterEqual,
-
-    // Commands
+    True,
+    False,
     Set,
+    Const,
     Show,
     Move,
     If,
@@ -35,225 +14,248 @@ pub enum Token {
     End,
     Repeat,
     While,
-
-    // Directions
-    Up,
-    Down,
-    Left,
-    Right,
-
+    Define,
+    Return,
+    And,
+    Or,
+    Not,
+    LeftParen,
+    RightParen,
+    LeftBracket,
+    RightBracket,
+    Comma,
+    Plus,
+    Minus,
+    Multiply,
+    Divide,
+    Equal,
+    EqualEqual,
+    NotEqual,
+    Less,
+    Greater,
+    LessEqual,
+    GreaterEqual,
+    Dot,
     Eof,
 }
 
 pub fn tokenize(source: &str) -> Result<Vec<Token>, String> {
-    let chars: Vec<char> = source.chars().collect();
     let mut tokens = Vec::new();
-    let mut position = 0;
+    let mut chars = source.chars().peekable();
 
-    while position < chars.len() {
-        let current = chars[position];
-
-        // Ignore whitespace
-        if current.is_whitespace() {
-            position += 1;
-            continue;
-        }
-
-        // Single-line comments: // ... end of line
-        if current == '/' && chars.get(position + 1) == Some(&'/') {
-            position += 2;
-
-            while position < chars.len() && chars[position] != '\n' {
-                position += 1;
+    while let Some(&ch) = chars.peek() {
+        match ch {
+            ' ' | '\t' | '\r' | '\n' => {
+                chars.next();
             }
 
-            continue;
-        }
+            '/' => {
+                chars.next();
 
-        // Multiline comments: /c ... c/
-        if current == '/' && chars.get(position + 1) == Some(&'c') {
-            position += 2;
+                match chars.peek() {
+                    Some('/') => {
+                        chars.next();
 
-            let mut closed = false;
-
-            while position < chars.len() {
-                if chars[position] == 'c' && chars.get(position + 1) == Some(&'/') {
-                    position += 2;
-                    closed = true;
-                    break;
-                }
-
-                position += 1;
-            }
-
-            if !closed {
-                return Err("Unclosed multiline comment. Expected 'c/'.".to_string());
-            }
-
-            continue;
-        }
-
-        // Numbers
-        if current.is_ascii_digit() {
-            let start = position;
-
-            while position < chars.len() && chars[position].is_ascii_digit() {
-                position += 1;
-            }
-
-            let number: String = chars[start..position].iter().collect();
-
-            let value = number
-                .parse::<i64>()
-                .map_err(|_| format!("Invalid number: {}", number))?;
-
-            tokens.push(Token::Number(value));
-            continue;
-        }
-
-        // Strings
-        if current == '"' {
-            position += 1;
-            let mut value = String::new();
-
-            while position < chars.len() && chars[position] != '"' {
-                if chars[position] == '\\' {
-                    position += 1;
-
-                    if position >= chars.len() {
-                        return Err("Unclosed string escape".to_string());
-                    }
-
-                    match chars[position] {
-                        'n' => value.push('\n'),
-                        't' => value.push('\t'),
-                        '"' => value.push('"'),
-                        '\\' => value.push('\\'),
-                        other => {
-                            return Err(format!("Unknown string escape: \\{}", other));
+                        while let Some(c) = chars.next() {
+                            if c == '\n' {
+                                break;
+                            }
                         }
                     }
+
+                    Some('c') => {
+                        chars.next();
+
+                        let mut previous = ' ';
+                        let mut closed = false;
+
+                        while let Some(c) = chars.next() {
+                            if previous == 'c' && c == '/' {
+                                closed = true;
+                                break;
+                            }
+
+                            previous = c;
+                        }
+
+                        if !closed {
+                            return Err("Unterminated multiline comment. Expected c/".to_string());
+                        }
+                    }
+
+                    _ => tokens.push(Token::Divide),
+                }
+            }
+
+            '(' => {
+                chars.next();
+                tokens.push(Token::LeftParen);
+            }
+
+            ')' => {
+                chars.next();
+                tokens.push(Token::RightParen);
+            }
+
+            '[' => {
+                chars.next();
+                tokens.push(Token::LeftBracket);
+            }
+
+            ']' => {
+                chars.next();
+                tokens.push(Token::RightBracket);
+            }
+
+            ',' => {
+                chars.next();
+                tokens.push(Token::Comma);
+            }
+
+            '+' => {
+                chars.next();
+                tokens.push(Token::Plus);
+            }
+
+            '-' => {
+                chars.next();
+                tokens.push(Token::Minus);
+            }
+
+            '*' => {
+                chars.next();
+                tokens.push(Token::Multiply);
+            }
+
+            '=' => {
+                chars.next();
+
+                if chars.peek() == Some(&'=') {
+                    chars.next();
+                    tokens.push(Token::EqualEqual);
                 } else {
-                    value.push(chars[position]);
+                    tokens.push(Token::Equal);
+                }
+            }
+
+            '!' => {
+                chars.next();
+
+                if chars.peek() == Some(&'=') {
+                    chars.next();
+                    tokens.push(Token::NotEqual);
+                } else {
+                    return Err("Unexpected character: !".to_string());
+                }
+            }
+
+            '<' => {
+                chars.next();
+
+                if chars.peek() == Some(&'=') {
+                    chars.next();
+                    tokens.push(Token::LessEqual);
+                } else {
+                    tokens.push(Token::Less);
+                }
+            }
+
+            '>' => {
+                chars.next();
+
+                if chars.peek() == Some(&'=') {
+                    chars.next();
+                    tokens.push(Token::GreaterEqual);
+                } else {
+                    tokens.push(Token::Greater);
+                }
+            }
+
+            '.' => {
+                chars.next();
+                tokens.push(Token::Dot);
+            }
+
+            '"' => {
+                chars.next();
+
+                let mut value = String::new();
+                let mut closed = false;
+
+                while let Some(c) = chars.next() {
+                    if c == '"' {
+                        closed = true;
+                        break;
+                    }
+
+                    value.push(c);
                 }
 
-                position += 1;
+                if !closed {
+                    return Err("Unterminated string".to_string());
+                }
+
+                tokens.push(Token::String(value));
             }
 
-            if position >= chars.len() {
-                return Err("Unclosed string".to_string());
+            '0'..='9' => {
+                let mut number = String::new();
+
+                while let Some(&c) = chars.peek() {
+                    if c.is_ascii_digit() {
+                        number.push(c);
+                        chars.next();
+                    } else {
+                        break;
+                    }
+                }
+
+                let value = number
+                    .parse::<i64>()
+                    .map_err(|_| "Invalid number".to_string())?;
+
+                tokens.push(Token::Number(value));
             }
 
-            tokens.push(Token::String(value));
-            position += 1;
-            continue;
-        }
+            _ if ch.is_alphabetic() || ch == '_' => {
+                let mut identifier = String::new();
 
-        // Keywords and identifiers
-        if current.is_ascii_alphabetic() || current == '_' {
-            let start = position;
+                while let Some(&c) = chars.peek() {
+                    if c.is_alphanumeric() || c == '_' {
+                        identifier.push(c);
+                        chars.next();
+                    } else {
+                        break;
+                    }
+                }
 
-            while position < chars.len()
-                && (chars[position].is_ascii_alphanumeric() || chars[position] == '_')
-            {
-                position += 1;
+                let token = match identifier.as_str() {
+                    "set" => Token::Set,
+                    "const" => Token::Const,
+                    "show" => Token::Show,
+                    "move" => Token::Move,
+                    "if" => Token::If,
+                    "else" => Token::Else,
+                    "end" => Token::End,
+                    "repeat" => Token::Repeat,
+                    "while" => Token::While,
+                    "define" => Token::Define,
+                    "return" => Token::Return,
+                    "true" => Token::True,
+                    "false" => Token::False,
+                    "and" => Token::And,
+                    "or" => Token::Or,
+                    "not" => Token::Not,
+                    _ => Token::Identifier(identifier),
+                };
+
+                tokens.push(token);
             }
 
-            let word: String = chars[start..position].iter().collect();
-
-            let token = match word.as_str() {
-                "set" => Token::Set,
-                "show" => Token::Show,
-                "move" => Token::Move,
-                "if" => Token::If,
-                "else" => Token::Else,
-                "end" => Token::End,
-                "repeat" => Token::Repeat,
-                "while" => Token::While,
-                "up" => Token::Up,
-                "down" => Token::Down,
-                "left" => Token::Left,
-                "right" => Token::Right,
-                _ => Token::Identifier(word),
-            };
-
-            tokens.push(token);
-            continue;
-        }
-
-        // Operators and punctuation
-        let next = chars.get(position + 1).copied();
-
-        let token = match (current, next) {
-            ('=', Some('=')) => {
-                position += 2;
-                Token::EqualEqual
-            }
-            ('!', Some('=')) => {
-                position += 2;
-                Token::NotEqual
-            }
-            ('<', Some('=')) => {
-                position += 2;
-                Token::LessEqual
-            }
-            ('>', Some('=')) => {
-                position += 2;
-                Token::GreaterEqual
-            }
-            ('=', _) => {
-                position += 1;
-                Token::Equal
-            }
-            ('<', _) => {
-                position += 1;
-                Token::Less
-            }
-            ('>', _) => {
-                position += 1;
-                Token::Greater
-            }
-            ('+', _) => {
-                position += 1;
-                Token::Plus
-            }
-            ('-', _) => {
-                position += 1;
-                Token::Minus
-            }
-            ('*', _) => {
-                position += 1;
-                Token::Star
-            }
-            ('/', _) => {
-                position += 1;
-                Token::Slash
-            }
-            ('(', _) => {
-                position += 1;
-                Token::LeftParen
-            }
-            (')', _) => {
-                position += 1;
-                Token::RightParen
-            }
-            (',', _) => {
-                position += 1;
-                Token::Comma
-            }
-            ('.', _) => {
-                position += 1;
-                Token::Dot
-            }
             _ => {
-                return Err(format!(
-                    "Unexpected character '{}' at position {}",
-                    current, position
-                ));
+                return Err(format!("Unexpected character: {}", ch));
             }
-        };
-
-        tokens.push(token);
+        }
     }
 
     tokens.push(Token::Eof);

@@ -1,20 +1,20 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
-use crate::parser::{Comparison, Direction, Expr, Operator, Statement};
+use crate::parser::{Comparison, Direction, Expr, LogicalOperator, Operator, Statement};
 
 const MAX_EXECUTION_STEPS: usize = 100_000;
+const MAX_CALL_DEPTH: usize = 100;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Value {
     Number(i64),
     String(String),
     Boolean(bool),
+    Array(Vec<Value>),
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone)]
 pub enum GameAction {
-    Move { direction: Direction, distance: i64 },
-
     VariableCreated { name: String, value: Value },
 
     VariableUpdated { name: String, value: Value },
@@ -23,40 +23,67 @@ pub enum GameAction {
 
     ConditionEvaluated { result: bool },
 
+    Move { direction: Direction, distance: i64 },
+
     LoopStarted { count: i64 },
 
     LoopIteration { iteration: i64, total: i64 },
 
-    LoopEnded,
+    LoopEnded { completed: bool },
 
     WhileStarted,
 
     WhileIteration { iteration: i64 },
 
-    WhileEnded,
+    WhileEnded { completed: bool },
+
+    FunctionDefined { name: String },
+
+    FunctionCalled { name: String },
+
+    FunctionReturned { name: String, value: Value },
+
+    FunctionEnded { name: String },
+}
+
+#[derive(Clone)]
+struct Function {
+    parameters: Vec<String>,
+    body: Vec<Statement>,
+}
+
+enum ExecutionFlow {
+    Continue,
+    Return(Value),
 }
 
 pub fn evaluate(statements: &[Statement]) -> Result<Vec<GameAction>, String> {
-    let mut variables: HashMap<String, Value> = HashMap::new();
+    let mut variables = HashMap::new();
+    let mut constants = HashSet::new();
+    let mut functions: HashMap<String, Function> = HashMap::new();
+
     let mut actions = Vec::new();
-    let mut remaining_steps = MAX_EXECUTION_STEPS;
+    let mut steps = 0;
 
     execute_statements(
         statements,
         &mut variables,
+        &mut constants,
+        &mut functions,
         &mut actions,
-        &mut remaining_steps,
+        &mut steps,
+        0,
     )?;
 
     Ok(actions)
 }
 
-fn consume_execution_step(remaining_steps: &mut usize) -> Result<(), String> {
-    if *remaining_steps == 0 {
-        return Err("Execution limit exceeded. Possible infinite loop detected.".to_string());
-    }
+fn consume_step(steps: &mut usize) -> Result<(), String> {
+    *steps += 1;
 
-    *remaining_steps -= 1;
+    if *steps > MAX_EXECUTION_STEPS {
+        return Err("Execution stopped: maximum execution steps exceeded".to_string());
+    }
 
     Ok(())
 }
@@ -64,60 +91,170 @@ fn consume_execution_step(remaining_steps: &mut usize) -> Result<(), String> {
 fn execute_statements(
     statements: &[Statement],
     variables: &mut HashMap<String, Value>,
+    constants: &mut HashSet<String>,
+    functions: &mut HashMap<String, Function>,
     actions: &mut Vec<GameAction>,
-    remaining_steps: &mut usize,
-) -> Result<(), String> {
+    steps: &mut usize,
+    call_depth: usize,
+) -> Result<ExecutionFlow, String> {
     for statement in statements {
-        consume_execution_step(remaining_steps)?;
+        consume_step(steps)?;
 
         match statement {
             Statement::Set { name, value } => {
-                let result = evaluate_expression(value, variables)?;
+                if constants.contains(name) {
+                    return Err(format!(
+                        "Cannot modify constant '{}'. Constants are immutable",
+                        name
+                    ));
+                }
 
-                let action = if variables.contains_key(name) {
-                    GameAction::VariableUpdated {
+                let result = evaluate_expression(
+                    value, variables, constants, functions, actions, steps, call_depth,
+                )?;
+
+                let existed = variables.contains_key(name);
+
+                variables.insert(name.clone(), result.clone());
+
+                if existed {
+                    actions.push(GameAction::VariableUpdated {
                         name: name.clone(),
-                        value: result.clone(),
-                    }
+                        value: result,
+                    });
                 } else {
-                    GameAction::VariableCreated {
+                    actions.push(GameAction::VariableCreated {
                         name: name.clone(),
-                        value: result.clone(),
-                    }
-                };
-
-                variables.insert(name.clone(), result);
-                actions.push(action);
+                        value: result,
+                    });
+                }
             }
 
-            Statement::Show { value } => {
-                let result = evaluate_expression(value, variables)?;
+            Statement::Const { name, value } => {
+                if call_depth != 0 {
+                    return Err("Constants can only be declared outside functions".to_string());
+                }
 
-                actions.push(GameAction::Show { value: result });
+                if constants.contains(name) || variables.contains_key(name) {
+                    return Err(format!(
+                        "Cannot declare constant '{}': the name is already in use",
+                        name
+                    ));
+                }
+
+                let result = evaluate_expression(
+                    value, variables, constants, functions, actions, steps, call_depth,
+                )?;
+
+                variables.insert(name.clone(), result.clone());
+                constants.insert(name.clone());
+
+                actions.push(GameAction::VariableCreated {
+                    name: name.clone(),
+                    value: result,
+                });
+            }
+
+            Statement::SetIndex { name, index, value } => {
+                if constants.contains(name) {
+                    return Err(format!("Cannot modify array '{}': it is a constant", name));
+                }
+
+                let index_value = evaluate_expression(
+                    index, variables, constants, functions, actions, steps, call_depth,
+                )?;
+
+                let index = match index_value {
+                    Value::Number(number) if number >= 0 => number as usize,
+                    Value::Number(_) => {
+                        return Err("Array index cannot be negative".to_string());
+                    }
+                    _ => return Err("Array index must be a number".to_string()),
+                };
+
+                let result = evaluate_expression(
+                    value, variables, constants, functions, actions, steps, call_depth,
+                )?;
+
+                let array = variables
+                    .get_mut(name)
+                    .ok_or_else(|| format!("Undefined variable: {}", name))?;
+
+                match array {
+                    Value::Array(elements) => {
+                        let length = elements.len();
+
+                        let element = elements.get_mut(index).ok_or_else(|| {
+                            format!(
+                                "Array index {} is out of bounds for '{}' with {} element(s)",
+                                index, name, length
+                            )
+                        })?;
+
+                        *element = result;
+
+                        actions.push(GameAction::VariableUpdated {
+                            name: name.clone(),
+                            value: array.clone(),
+                        });
+                    }
+                    _ => {
+                        return Err(format!("Variable '{}' is not an array", name));
+                    }
+                }
+            }
+
+            Statement::Show(expression) => {
+                let value = evaluate_expression(
+                    expression, variables, constants, functions, actions, steps, call_depth,
+                )?;
+
+                actions.push(GameAction::Show { value });
             }
 
             Statement::Move {
                 direction,
                 distance,
             } => {
-                let result = evaluate_expression(distance, variables)?;
+                let direction_value = evaluate_expression(
+                    direction, variables, constants, functions, actions, steps, call_depth,
+                )?;
 
-                match result {
-                    Value::Number(amount) if amount > 0 => {
-                        actions.push(GameAction::Move {
-                            direction: direction.clone(),
-                            distance: amount,
-                        });
+                let direction = match direction_value {
+                    Value::String(value) => match value.as_str() {
+                        "up" => Direction::Up,
+                        "down" => Direction::Down,
+                        "left" => Direction::Left,
+                        "right" => Direction::Right,
+                        _ => {
+                            return Err(format!("Unknown movement direction: {}", value));
+                        }
+                    },
+
+                    _ => {
+                        return Err("Movement direction must be a direction name".to_string());
                     }
+                };
 
-                    Value::Number(_) => {
-                        return Err("Movement distance must be greater than zero".to_string());
-                    }
+                let distance_value = evaluate_expression(
+                    distance, variables, constants, functions, actions, steps, call_depth,
+                )?;
 
+                let distance = match distance_value {
+                    Value::Number(number) => number,
                     _ => {
                         return Err("Movement distance must be a number".to_string());
                     }
+                };
+
+                if distance < 0 {
+                    return Err("Movement distance cannot be negative".to_string());
                 }
+
+                actions.push(GameAction::Move {
+                    direction,
+                    distance,
+                });
             }
 
             Statement::If {
@@ -125,117 +262,500 @@ fn execute_statements(
                 then_branch,
                 else_branch,
             } => {
-                let result = evaluate_expression(condition, variables)?;
+                let value = evaluate_expression(
+                    condition, variables, constants, functions, actions, steps, call_depth,
+                )?;
 
-                match result {
-                    Value::Boolean(true) => {
-                        actions.push(GameAction::ConditionEvaluated { result: true });
-
-                        execute_statements(then_branch, variables, actions, remaining_steps)?;
-                    }
-
-                    Value::Boolean(false) => {
-                        actions.push(GameAction::ConditionEvaluated { result: false });
-
-                        execute_statements(else_branch, variables, actions, remaining_steps)?;
-                    }
-
+                let result = match value {
+                    Value::Boolean(boolean) => boolean,
                     _ => {
-                        return Err("An if condition must produce true or false".to_string());
+                        return Err("If condition must be a Boolean value".to_string());
                     }
+                };
+
+                actions.push(GameAction::ConditionEvaluated { result });
+
+                let flow = if result {
+                    execute_statements(
+                        then_branch,
+                        variables,
+                        constants,
+                        functions,
+                        actions,
+                        steps,
+                        call_depth,
+                    )?
+                } else {
+                    execute_statements(
+                        else_branch,
+                        variables,
+                        constants,
+                        functions,
+                        actions,
+                        steps,
+                        call_depth,
+                    )?
+                };
+
+                if let ExecutionFlow::Return(value) = flow {
+                    return Ok(ExecutionFlow::Return(value));
                 }
             }
 
             Statement::Repeat { count, body } => {
-                let result = evaluate_expression(count, variables)?;
+                let value = evaluate_expression(
+                    count, variables, constants, functions, actions, steps, call_depth,
+                )?;
 
-                let total = match result {
-                    Value::Number(amount) if amount >= 0 => amount,
-
-                    Value::Number(_) => {
-                        return Err("Repeat count cannot be negative".to_string());
-                    }
-
+                let count = match value {
+                    Value::Number(number) => number,
                     _ => {
                         return Err("Repeat count must be a number".to_string());
                     }
                 };
 
-                if total > 10_000 {
-                    return Err("Repeat count cannot exceed 10000".to_string());
+                if count < 0 {
+                    return Err("Repeat count cannot be negative".to_string());
                 }
 
-                actions.push(GameAction::LoopStarted { count: total });
+                actions.push(GameAction::LoopStarted { count });
 
-                for iteration in 1..=total {
-                    consume_execution_step(remaining_steps)?;
+                for iteration in 1..=count {
+                    actions.push(GameAction::LoopIteration {
+                        iteration,
+                        total: count,
+                    });
 
-                    actions.push(GameAction::LoopIteration { iteration, total });
+                    let flow = execute_statements(
+                        body, variables, constants, functions, actions, steps, call_depth,
+                    )?;
 
-                    execute_statements(body, variables, actions, remaining_steps)?;
+                    if let ExecutionFlow::Return(value) = flow {
+                        actions.push(GameAction::LoopEnded { completed: false });
+
+                        return Ok(ExecutionFlow::Return(value));
+                    }
                 }
 
-                actions.push(GameAction::LoopEnded);
+                actions.push(GameAction::LoopEnded { completed: true });
             }
 
             Statement::While { condition, body } => {
                 actions.push(GameAction::WhileStarted);
 
-                let mut iteration = 0_i64;
+                let mut iteration = 0;
 
                 loop {
-                    consume_execution_step(remaining_steps)?;
+                    consume_step(steps)?;
 
-                    let result = evaluate_expression(condition, variables)?;
+                    let value = evaluate_expression(
+                        condition, variables, constants, functions, actions, steps, call_depth,
+                    )?;
 
-                    match result {
-                        Value::Boolean(true) => {
-                            iteration += 1;
-
-                            actions.push(GameAction::WhileIteration { iteration });
-
-                            execute_statements(body, variables, actions, remaining_steps)?;
-                        }
-
-                        Value::Boolean(false) => {
-                            break;
-                        }
-
+                    let result = match value {
+                        Value::Boolean(boolean) => boolean,
                         _ => {
-                            return Err("A while condition must produce true or false".to_string());
+                            return Err("While condition must be a Boolean value".to_string());
+                        }
+                    };
+
+                    if !result {
+                        break;
+                    }
+
+                    iteration += 1;
+
+                    actions.push(GameAction::WhileIteration { iteration });
+
+                    let flow = execute_statements(
+                        body, variables, constants, functions, actions, steps, call_depth,
+                    )?;
+
+                    if let ExecutionFlow::Return(value) = flow {
+                        actions.push(GameAction::WhileEnded { completed: false });
+
+                        return Ok(ExecutionFlow::Return(value));
+                    }
+                }
+
+                actions.push(GameAction::WhileEnded { completed: true });
+            }
+
+            Statement::FunctionDefinition {
+                name,
+                parameters,
+                body,
+            } => {
+                if functions.contains_key(name) {
+                    return Err(format!("Function '{}' is already defined", name));
+                }
+
+                functions.insert(
+                    name.clone(),
+                    Function {
+                        parameters: parameters.clone(),
+                        body: body.clone(),
+                    },
+                );
+
+                actions.push(GameAction::FunctionDefined { name: name.clone() });
+            }
+
+            Statement::FunctionCall { name, arguments } => match name.as_str() {
+                "push" => {
+                    if arguments.len() != 2 {
+                        return Err(
+                            "push() expects exactly 2 arguments: push(array, value)".to_string()
+                        );
+                    }
+
+                    let array_name = match &arguments[0] {
+                        Expr::Variable(variable_name) => variable_name.clone(),
+                        _ => {
+                            return Err("The first argument of push() must be an array variable"
+                                .to_string());
+                        }
+                    };
+
+                    if constants.contains(&array_name) {
+                        return Err(format!(
+                            "Cannot modify array '{}': it is a constant",
+                            array_name
+                        ));
+                    }
+
+                    let value = evaluate_expression(
+                        &arguments[1],
+                        variables,
+                        constants,
+                        functions,
+                        actions,
+                        steps,
+                        call_depth,
+                    )?;
+
+                    let array = variables
+                        .get_mut(&array_name)
+                        .ok_or_else(|| format!("Undefined variable: {}", array_name))?;
+
+                    match array {
+                        Value::Array(elements) => {
+                            elements.push(value);
+
+                            actions.push(GameAction::VariableUpdated {
+                                name: array_name.clone(),
+                                value: array.clone(),
+                            });
+                        }
+                        _ => {
+                            return Err(format!("Variable '{}' is not an array", array_name));
                         }
                     }
                 }
 
-                actions.push(GameAction::WhileEnded);
+                "remove" => {
+                    if arguments.len() != 2 {
+                        return Err("remove() expects exactly 2 arguments: remove(array, index)"
+                            .to_string());
+                    }
+
+                    let array_name = match &arguments[0] {
+                        Expr::Variable(variable_name) => variable_name.clone(),
+                        _ => {
+                            return Err("The first argument of remove() must be an array variable"
+                                .to_string());
+                        }
+                    };
+
+                    if constants.contains(&array_name) {
+                        return Err(format!(
+                            "Cannot modify array '{}': it is a constant",
+                            array_name
+                        ));
+                    }
+
+                    let index_value = evaluate_expression(
+                        &arguments[1],
+                        variables,
+                        constants,
+                        functions,
+                        actions,
+                        steps,
+                        call_depth,
+                    )?;
+
+                    let index = match index_value {
+                        Value::Number(number) if number >= 0 => number as usize,
+                        Value::Number(_) => {
+                            return Err("Array index cannot be negative".to_string());
+                        }
+                        _ => {
+                            return Err("Array index must be a number".to_string());
+                        }
+                    };
+
+                    let array = variables
+                        .get_mut(&array_name)
+                        .ok_or_else(|| format!("Undefined variable: {}", array_name))?;
+
+                    match array {
+                        Value::Array(elements) => {
+                            if index >= elements.len() {
+                                return Err(format!(
+                                    "Array index {} is out of bounds for '{}' with {} element(s)",
+                                    index,
+                                    array_name,
+                                    elements.len()
+                                ));
+                            }
+
+                            elements.remove(index);
+
+                            actions.push(GameAction::VariableUpdated {
+                                name: array_name.clone(),
+                                value: array.clone(),
+                            });
+                        }
+                        _ => {
+                            return Err(format!("Variable '{}' is not an array", array_name));
+                        }
+                    }
+                }
+
+                _ => {
+                    execute_function_call(
+                        name, arguments, variables, constants, functions, actions, steps,
+                        call_depth,
+                    )?;
+                }
+            },
+
+            Statement::Return(expression) => {
+                if call_depth == 0 {
+                    return Err("Return statement can only be used inside a function".to_string());
+                }
+
+                let value = evaluate_expression(
+                    expression, variables, constants, functions, actions, steps, call_depth,
+                )?;
+
+                return Ok(ExecutionFlow::Return(value));
             }
         }
     }
 
-    Ok(())
+    Ok(ExecutionFlow::Continue)
+}
+
+fn execute_function_call(
+    name: &str,
+    arguments: &[Expr],
+    variables: &HashMap<String, Value>,
+    constants: &mut HashSet<String>,
+    functions: &mut HashMap<String, Function>,
+    actions: &mut Vec<GameAction>,
+    steps: &mut usize,
+    call_depth: usize,
+) -> Result<Option<Value>, String> {
+    let function = functions
+        .get(name)
+        .cloned()
+        .ok_or_else(|| format!("Function '{}' is not defined", name))?;
+
+    if arguments.len() != function.parameters.len() {
+        return Err(format!(
+            "Function '{}' expects {} argument(s), but received {}",
+            name,
+            function.parameters.len(),
+            arguments.len()
+        ));
+    }
+
+    if call_depth >= MAX_CALL_DEPTH {
+        return Err(format!(
+            "Maximum function call depth exceeded while calling '{}'",
+            name
+        ));
+    }
+
+    let mut local_variables = variables.clone();
+
+    for (parameter, argument) in function.parameters.iter().zip(arguments.iter()) {
+        if constants.contains(parameter) {
+            return Err(format!(
+                "Function parameter '{}' cannot shadow a constant",
+                parameter
+            ));
+        }
+
+        let value = evaluate_expression(
+            argument, variables, constants, functions, actions, steps, call_depth,
+        )?;
+
+        local_variables.insert(parameter.clone(), value);
+    }
+
+    actions.push(GameAction::FunctionCalled {
+        name: name.to_string(),
+    });
+
+    let flow = execute_statements(
+        &function.body,
+        &mut local_variables,
+        constants,
+        functions,
+        actions,
+        steps,
+        call_depth + 1,
+    )?;
+
+    let returned_value = match flow {
+        ExecutionFlow::Continue => None,
+
+        ExecutionFlow::Return(value) => {
+            actions.push(GameAction::FunctionReturned {
+                name: name.to_string(),
+                value: value.clone(),
+            });
+
+            Some(value)
+        }
+    };
+
+    actions.push(GameAction::FunctionEnded {
+        name: name.to_string(),
+    });
+
+    Ok(returned_value)
 }
 
 fn evaluate_expression(
     expression: &Expr,
     variables: &HashMap<String, Value>,
+    constants: &HashSet<String>,
+    functions: &mut HashMap<String, Function>,
+    actions: &mut Vec<GameAction>,
+    steps: &mut usize,
+    call_depth: usize,
 ) -> Result<Value, String> {
     match expression {
         Expr::Number(number) => Ok(Value::Number(*number)),
 
-        Expr::String(text) => Ok(Value::String(text.clone())),
+        Expr::String(string) => Ok(Value::String(string.clone())),
 
-        Expr::Variable(name) => variables
-            .get(name)
-            .cloned()
-            .ok_or_else(|| format!("Unknown variable '{}'", name)),
+        Expr::Boolean(boolean) => Ok(Value::Boolean(*boolean)),
+
+        Expr::Variable(name) => {
+            if let Some(value) = variables.get(name) {
+                return Ok(value.clone());
+            }
+
+            match name.as_str() {
+                "up" | "down" | "left" | "right" => Ok(Value::String(name.clone())),
+
+                _ => Err(format!("Undefined variable: {}", name)),
+            }
+        }
+
+        Expr::Array(elements) => {
+            let mut values = Vec::with_capacity(elements.len());
+
+            for element in elements {
+                values.push(evaluate_expression(
+                    element, variables, constants, functions, actions, steps, call_depth,
+                )?);
+            }
+
+            Ok(Value::Array(values))
+        }
+
+        Expr::Index { array, index } => {
+            let array_value = evaluate_expression(
+                array, variables, constants, functions, actions, steps, call_depth,
+            )?;
+
+            let index_value = evaluate_expression(
+                index, variables, constants, functions, actions, steps, call_depth,
+            )?;
+
+            let index = match index_value {
+                Value::Number(number) if number >= 0 => number as usize,
+                Value::Number(_) => {
+                    return Err("Array index cannot be negative".to_string());
+                }
+                _ => return Err("Array index must be a number".to_string()),
+            };
+
+            match array_value {
+                Value::Array(elements) => elements.get(index).cloned().ok_or_else(|| {
+                    format!(
+                        "Array index {} is out of bounds for an array with {} element(s)",
+                        index,
+                        elements.len()
+                    )
+                }),
+                _ => Err("Cannot use an index on a value that is not an array".to_string()),
+            }
+        }
+
+        Expr::FunctionCall { name, arguments } => {
+            if name == "length" {
+                if arguments.len() != 1 {
+                    return Err("length() expects exactly 1 argument: length(array)".to_string());
+                }
+
+                let value = evaluate_expression(
+                    &arguments[0],
+                    variables,
+                    constants,
+                    functions,
+                    actions,
+                    steps,
+                    call_depth,
+                )?;
+
+                match value {
+                    Value::Array(elements) => {
+                        let length = i64::try_from(elements.len())
+                            .map_err(|_| "Array is too large".to_string())?;
+
+                        Ok(Value::Number(length))
+                    }
+                    _ => Err("length() requires an array".to_string()),
+                }
+            } else if name == "push" || name == "remove" {
+                Err(format!(
+                    "{}() is a statement operation and cannot be used as an expression",
+                    name
+                ))
+            } else {
+                let result = execute_function_call(
+                    name,
+                    arguments,
+                    variables,
+                    &mut constants.clone(),
+                    functions,
+                    actions,
+                    steps,
+                    call_depth,
+                )?;
+
+                result.ok_or_else(|| format!("Function '{}' did not return a value", name))
+            }
+        }
 
         Expr::Binary {
             left,
             operator,
             right,
         } => {
-            let left_value = evaluate_expression(left, variables)?;
-            let right_value = evaluate_expression(right, variables)?;
+            let left_value = evaluate_expression(
+                left, variables, constants, functions, actions, steps, call_depth,
+            )?;
+
+            let right_value = evaluate_expression(
+                right, variables, constants, functions, actions, steps, call_depth,
+            )?;
 
             match (left_value, right_value) {
                 (Value::Number(a), Value::Number(b)) => {
@@ -243,9 +763,10 @@ fn evaluate_expression(
                         Operator::Add => a.checked_add(b),
                         Operator::Subtract => a.checked_sub(b),
                         Operator::Multiply => a.checked_mul(b),
+
                         Operator::Divide => {
                             if b == 0 {
-                                return Err("Cannot divide by zero".to_string());
+                                return Err("Division by zero".to_string());
                             }
 
                             a.checked_div(b)
@@ -266,24 +787,39 @@ fn evaluate_expression(
             operator,
             right,
         } => {
-            let left_value = evaluate_expression(left, variables)?;
-            let right_value = evaluate_expression(right, variables)?;
+            let left_value = evaluate_expression(
+                left, variables, constants, functions, actions, steps, call_depth,
+            )?;
 
-            let result = match (left_value, right_value) {
+            let right_value = evaluate_expression(
+                right, variables, constants, functions, actions, steps, call_depth,
+            )?;
+
+            let result = match (&left_value, &right_value) {
                 (Value::Number(a), Value::Number(b)) => match operator {
                     Comparison::Equal => a == b,
                     Comparison::NotEqual => a != b,
                     Comparison::Less => a < b,
-                    Comparison::LessEqual => a <= b,
                     Comparison::Greater => a > b,
+                    Comparison::LessEqual => a <= b,
                     Comparison::GreaterEqual => a >= b,
                 },
 
                 (Value::String(a), Value::String(b)) => match operator {
                     Comparison::Equal => a == b,
                     Comparison::NotEqual => a != b,
+
                     _ => {
                         return Err("Strings only support == and != comparisons".to_string());
+                    }
+                },
+
+                (Value::Boolean(a), Value::Boolean(b)) => match operator {
+                    Comparison::Equal => a == b,
+                    Comparison::NotEqual => a != b,
+
+                    _ => {
+                        return Err("Booleans only support == and != comparisons".to_string());
                     }
                 },
 
@@ -293,6 +829,53 @@ fn evaluate_expression(
             };
 
             Ok(Value::Boolean(result))
+        }
+
+        Expr::Logical {
+            left,
+            operator,
+            right,
+        } => {
+            let left_value = evaluate_expression(
+                left, variables, constants, functions, actions, steps, call_depth,
+            )?;
+
+            let left_boolean = match left_value {
+                Value::Boolean(boolean) => boolean,
+                _ => {
+                    return Err("Logical operators require Boolean values".to_string());
+                }
+            };
+
+            match (operator, left_boolean) {
+                (LogicalOperator::And, false) => Ok(Value::Boolean(false)),
+
+                (LogicalOperator::Or, true) => Ok(Value::Boolean(true)),
+
+                _ => {
+                    let right_value = evaluate_expression(
+                        right, variables, constants, functions, actions, steps, call_depth,
+                    )?;
+
+                    match right_value {
+                        Value::Boolean(boolean) => Ok(Value::Boolean(boolean)),
+
+                        _ => Err("Logical operators require Boolean values".to_string()),
+                    }
+                }
+            }
+        }
+
+        Expr::Not(expression) => {
+            let value = evaluate_expression(
+                expression, variables, constants, functions, actions, steps, call_depth,
+            )?;
+
+            match value {
+                Value::Boolean(boolean) => Ok(Value::Boolean(!boolean)),
+
+                _ => Err("The 'not' operator requires a Boolean value".to_string()),
+            }
         }
     }
 }
