@@ -1,24 +1,15 @@
-#![allow(dead_code)]
+use rcompiler::lexer::tokenize;
+use rcompiler::parser::Parser;
+use rcompiler::semantic::{SemanticError, analyze};
 
-#[path = "../src/lexer.rs"]
-mod lexer;
-
-#[path = "../src/parser.rs"]
-mod parser;
-
-#[path = "../src/semantic.rs"]
-mod semantic;
-
-use parser::Parser;
-
-fn analyze_source(source: &str) -> Result<(), Vec<semantic::SemanticError>> {
-    let tokens = lexer::tokenize(source).expect("Source should tokenize successfully");
+fn analyze_source(source: &str) -> Result<(), Vec<SemanticError>> {
+    let tokens = tokenize(source).expect("Source should tokenize successfully");
 
     let mut parser = Parser::new(&tokens);
 
     let statements = parser.parse().expect("Source should parse successfully");
 
-    semantic::analyze(&statements)
+    analyze(&statements)
 }
 
 fn assert_error(source: &str, expected_code: &str) {

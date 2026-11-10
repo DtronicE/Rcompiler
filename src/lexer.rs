@@ -1,3 +1,5 @@
+use std::fmt;
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct SourceLocation {
     pub line: usize,
@@ -9,6 +11,51 @@ pub struct SpannedToken {
     pub token: Token,
     pub location: SourceLocation,
 }
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum LexicalErrorKind {
+    UnexpectedCharacter,
+    UnterminatedString,
+    UnterminatedMultilineComment,
+    InvalidNumber,
+}
+
+impl LexicalErrorKind {
+    pub fn code(&self) -> &'static str {
+        match self {
+            Self::UnexpectedCharacter => "LEX001",
+            Self::UnterminatedString => "LEX002",
+            Self::UnterminatedMultilineComment => "LEX003",
+            Self::InvalidNumber => "LEX004",
+        }
+    }
+
+    pub fn category(&self) -> &'static str {
+        "LEXICAL"
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct LexicalError {
+    pub kind: LexicalErrorKind,
+    pub code: String,
+    pub category: String,
+    pub message: String,
+    pub suggestion: String,
+    pub location: SourceLocation,
+}
+
+impl fmt::Display for LexicalError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            formatter,
+            "{} | {} | Line {}, Column {} | {}",
+            self.category, self.code, self.location.line, self.location.column, self.message
+        )
+    }
+}
+
+impl std::error::Error for LexicalError {}
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Token {
@@ -98,7 +145,23 @@ impl Lexer {
         tokens.push(SpannedToken { token, location });
     }
 
-    fn tokenize(mut self) -> Result<Vec<SpannedToken>, String> {
+    fn error(
+        kind: LexicalErrorKind,
+        message: String,
+        suggestion: String,
+        location: SourceLocation,
+    ) -> LexicalError {
+        LexicalError {
+            code: kind.code().to_string(),
+            category: kind.category().to_string(),
+            kind,
+            message,
+            suggestion,
+            location,
+        }
+    }
+
+    fn tokenize(mut self) -> Result<Vec<SpannedToken>, LexicalError> {
         let mut tokens = Vec::new();
 
         while let Some(ch) = self.current() {
@@ -132,21 +195,28 @@ impl Lexer {
                             let mut closed = false;
 
                             while let Some(c) = self.advance() {
-                                if c == '/' && self.chars[self.position - 2] == 'c' {
+                                if c == '/'
+                                    && self.position >= 2
+                                    && self.chars[self.position - 2] == 'c'
+                                {
                                     closed = true;
                                     break;
                                 }
                             }
 
                             if !closed {
-                                return Err(format!(
-                                    "Unterminated multiline comment at line {}, column {}. Expected c/",
-                                    location.line, location.column
+                                return Err(Self::error(
+                                    LexicalErrorKind::UnterminatedMultilineComment,
+                                    "Unterminated multiline comment.".to_string(),
+                                    "Close the comment using c/.".to_string(),
+                                    location,
                                 ));
                             }
                         }
 
-                        _ => Self::add_token(&mut tokens, Token::Divide, location),
+                        _ => {
+                            Self::add_token(&mut tokens, Token::Divide, location);
+                        }
                     }
                 }
 
@@ -210,9 +280,11 @@ impl Lexer {
                         self.advance();
                         Self::add_token(&mut tokens, Token::NotEqual, location);
                     } else {
-                        return Err(format!(
-                            "Unexpected character '!' at line {}, column {}",
-                            location.line, location.column
+                        return Err(Self::error(
+                            LexicalErrorKind::UnexpectedCharacter,
+                            "Unexpected character '!'. Only '!=' is supported.".to_string(),
+                            "Use '!=' for a not-equal comparison.".to_string(),
+                            location,
                         ));
                     }
                 }
@@ -266,9 +338,11 @@ impl Lexer {
                     }
 
                     if !closed {
-                        return Err(format!(
-                            "Unterminated string at line {}, column {}",
-                            location.line, location.column
+                        return Err(Self::error(
+                            LexicalErrorKind::UnterminatedString,
+                            "Unterminated string.".to_string(),
+                            "Add a closing double quote (\") to finish the string.".to_string(),
+                            location,
                         ));
                     }
 
@@ -288,9 +362,11 @@ impl Lexer {
                     }
 
                     let value = number.parse::<i64>().map_err(|_| {
-                        format!(
-                            "Invalid number at line {}, column {}",
-                            location.line, location.column
+                        Self::error(
+                            LexicalErrorKind::InvalidNumber,
+                            format!("Invalid or out-of-range number '{}'.", number),
+                            "Use a whole number within the supported i64 range.".to_string(),
+                            location.clone(),
                         )
                     })?;
 
@@ -333,9 +409,12 @@ impl Lexer {
                 }
 
                 _ => {
-                    return Err(format!(
-                        "Unexpected character '{}' at line {}, column {}",
-                        ch, location.line, location.column
+                    return Err(Self::error(
+                        LexicalErrorKind::UnexpectedCharacter,
+                        format!("Unexpected character '{}'.", ch),
+                        "Remove this character or replace it with a supported Sema symbol."
+                            .to_string(),
+                        location,
                     ));
                 }
             }
@@ -347,6 +426,12 @@ impl Lexer {
     }
 }
 
-pub fn tokenize(source: &str) -> Result<Vec<SpannedToken>, String> {
+/// Tokenizes Sema source and returns structured lexical errors.
+pub fn tokenize_with_diagnostics(source: &str) -> Result<Vec<SpannedToken>, LexicalError> {
     Lexer::new(source).tokenize()
+}
+
+/// Tokenizes Sema source while preserving the original String error API.
+pub fn tokenize(source: &str) -> Result<Vec<SpannedToken>, String> {
+    tokenize_with_diagnostics(source).map_err(|error| error.to_string())
 }

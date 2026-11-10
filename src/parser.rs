@@ -38,39 +38,31 @@ pub enum Expr {
     String(String),
     Boolean(bool),
     Variable(String),
-
     Array(Vec<Expr>),
-
     Index {
         array: Box<Expr>,
         index: Box<Expr>,
     },
-
     Binary {
         left: Box<Expr>,
         operator: Operator,
         right: Box<Expr>,
     },
-
     Compare {
         left: Box<Expr>,
         operator: Comparison,
         right: Box<Expr>,
     },
-
     Logical {
         left: Box<Expr>,
         operator: LogicalOperator,
         right: Box<Expr>,
     },
-
     Not(Box<Expr>),
-
     FunctionCall {
         name: String,
         arguments: Vec<Expr>,
     },
-
     Located {
         expression: Box<Expr>,
         location: SourceLocation,
@@ -83,57 +75,46 @@ pub enum Statement {
         statement: Box<Statement>,
         location: SourceLocation,
     },
-
     Set {
         name: String,
         value: Expr,
     },
-
     Const {
         name: String,
         value: Expr,
     },
-
     SetIndex {
         name: String,
         index: Expr,
         value: Expr,
     },
-
     Show(Expr),
-
     Move {
         direction: Expr,
         distance: Expr,
     },
-
     If {
         condition: Expr,
         then_branch: Vec<Statement>,
         else_branch: Vec<Statement>,
     },
-
     Repeat {
         count: Expr,
         body: Vec<Statement>,
     },
-
     While {
         condition: Expr,
         body: Vec<Statement>,
     },
-
     FunctionDefinition {
         name: String,
         parameters: Vec<String>,
         body: Vec<Statement>,
     },
-
     FunctionCall {
         name: String,
         arguments: Vec<Expr>,
     },
-
     Return(Expr),
 }
 
@@ -200,11 +181,7 @@ impl<'a> Parser<'a> {
         let mut statements = Vec::new();
 
         while !self.check(&Token::Eof) {
-            if stop_at_end && self.check(&Token::End) {
-                break;
-            }
-
-            if self.check(&Token::Else) {
+            if stop_at_end && (self.check(&Token::End) || self.check(&Token::Else)) {
                 break;
             }
 
@@ -290,10 +267,7 @@ impl<'a> Parser<'a> {
             }
         };
 
-        let valid_name = name
-            .chars()
-            .next()
-            .map_or(false, |c| c.is_ascii_uppercase())
+        let valid_name = name.chars().next().is_some_and(|c| c.is_ascii_uppercase())
             && name
                 .chars()
                 .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_');

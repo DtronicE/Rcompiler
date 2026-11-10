@@ -1,21 +1,10 @@
-#![allow(dead_code)]
-
-#[path = "../src/lexer.rs"]
-mod lexer;
-
-#[path = "../src/parser.rs"]
-mod parser;
-
-#[path = "../src/semantic.rs"]
-mod semantic;
-
-#[path = "../src/evaluator.rs"]
-mod evaluator;
-
-use parser::{Parser, Statement};
+use rcompiler::evaluator::evaluate;
+use rcompiler::lexer::tokenize;
+use rcompiler::parser::{Parser, Statement};
+use rcompiler::semantic::analyze;
 
 fn prepare(source: &str) -> Vec<Statement> {
-    let tokens = lexer::tokenize(source).expect("Lexer should successfully tokenize the program");
+    let tokens = tokenize(source).expect("Lexer should successfully tokenize the program");
 
     let mut parser = Parser::new(&tokens);
 
@@ -23,7 +12,7 @@ fn prepare(source: &str) -> Vec<Statement> {
         .parse()
         .expect("Parser should successfully parse the program");
 
-    semantic::analyze(&statements).expect("Semantic analysis should succeed");
+    analyze(&statements).expect("Semantic analysis should succeed");
 
     statements
 }
@@ -60,8 +49,7 @@ fn normal_program_executes_successfully() {
 
     let statements = prepare(source);
 
-    let actions =
-        evaluator::evaluate(&statements).expect("Valid program should execute successfully");
+    let actions = evaluate(&statements).expect("Valid program should execute successfully");
 
     assert!(!actions.is_empty());
 }
@@ -76,7 +64,7 @@ fn division_by_zero_reports_runtime_error() {
 
     let statements = prepare(source);
 
-    let error = evaluator::evaluate(&statements).expect_err("Division by zero should fail");
+    let error = evaluate(&statements).expect_err("Division by zero should fail");
 
     assert!(error.contains("RUN001"));
     assert!(error.contains("Division by zero"));
@@ -92,7 +80,7 @@ fn array_index_out_of_bounds_reports_runtime_error() {
 
     let statements = prepare(source);
 
-    let error = evaluator::evaluate(&statements).expect_err("Invalid array index should fail");
+    let error = evaluate(&statements).expect_err("Invalid array index should fail");
 
     assert!(error.contains("RUN001"));
     assert!(error.contains("out of bounds"));
@@ -109,7 +97,7 @@ fn invalid_array_removal_reports_runtime_error() {
 
     let statements = prepare(source);
 
-    let error = evaluator::evaluate(&statements).expect_err("Invalid removal index should fail");
+    let error = evaluate(&statements).expect_err("Invalid removal index should fail");
 
     assert!(error.contains("RUN001"));
     assert!(error.contains("out of bounds"));
@@ -130,8 +118,7 @@ fn function_runtime_error_preserves_original_location() {
 
     let statements = prepare(source);
 
-    let error =
-        evaluator::evaluate(&statements).expect_err("Function division by zero should fail");
+    let error = evaluate(&statements).expect_err("Function division by zero should fail");
 
     assert!(error.contains("RUN001"));
     assert!(error.contains("Division by zero"));
@@ -153,8 +140,7 @@ fn loop_runtime_error_preserves_original_location() {
 
     let statements = prepare(source);
 
-    let error =
-        evaluator::evaluate(&statements).expect_err("Division by zero inside loop should fail");
+    let error = evaluate(&statements).expect_err("Division by zero inside loop should fail");
 
     assert!(error.contains("RUN001"));
     assert!(error.contains("Division by zero"));
