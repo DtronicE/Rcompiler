@@ -1,74 +1,146 @@
 mod evaluator;
 mod lexer;
 mod parser;
+mod semantic;
 
 use evaluator::{GameAction, evaluate};
 use parser::Parser;
+use semantic::analyze;
+
+fn print_action(action: &GameAction, index: usize) {
+    let (action, location) = match action {
+        GameAction::Located { action, location } => (action.as_ref(), Some(location)),
+        other => (other, None),
+    };
+
+    print!("{:03} | ", index);
+
+    match action {
+        GameAction::Located { .. } => {
+            print!("NESTED LOCATION EVENT");
+        }
+
+        GameAction::VariableCreated { name, value } => {
+            print!("VARIABLE CREATED | {} = {:?}", name, value);
+        }
+
+        GameAction::VariableUpdated { name, value } => {
+            print!("VARIABLE UPDATED | {} = {:?}", name, value);
+        }
+
+        GameAction::Show { value } => {
+            print!("SHOW | {:?}", value);
+        }
+
+        GameAction::ConditionEvaluated { result } => {
+            print!("CONDITION EVALUATED | {}", result);
+        }
+
+        GameAction::Move {
+            direction,
+            distance,
+        } => {
+            print!("PLAYER MOVES | {:?} by {}", direction, distance);
+        }
+
+        GameAction::LoopStarted { count } => {
+            print!("LOOP STARTED | {} repetitions", count);
+        }
+
+        GameAction::LoopIteration { iteration, total } => {
+            print!("LOOP ITERATION | {} of {}", iteration, total);
+        }
+
+        GameAction::LoopEnded { completed } => {
+            print!("LOOP ENDED | completed: {}", completed);
+        }
+
+        GameAction::WhileStarted => {
+            print!("WHILE LOOP STARTED");
+        }
+
+        GameAction::WhileIteration { iteration } => {
+            print!("WHILE ITERATION | {}", iteration);
+        }
+
+        GameAction::WhileEnded { completed } => {
+            print!("WHILE LOOP ENDED | completed: {}", completed);
+        }
+
+        GameAction::FunctionDefined { name } => {
+            print!("FUNCTION DEFINED | {}", name);
+        }
+
+        GameAction::FunctionCalled { name } => {
+            print!("FUNCTION CALLED | {}", name);
+        }
+
+        GameAction::FunctionReturned { name, value } => {
+            print!("FUNCTION RETURNED | {} = {:?}", name, value);
+        }
+
+        GameAction::FunctionEnded { name } => {
+            print!("FUNCTION ENDED | {}", name);
+        }
+    }
+
+    if let Some(location) = location {
+        println!(" | LINE {} | COLUMN {}", location.line, location.column);
+    } else {
+        println!();
+    }
+}
 
 fn main() {
     let source = r#"
-        // =====================================
-        // SEMA ADVENTURE: THE TREASURE QUEST
-        // =====================================
-
-        show("Welcome to Sema Adventure!")
+        show("Welcome to the Sema final test!")
 
         const(MAX_SCORE, 100)
-        const(STARTING_LIVES, 3)
-        const(TREASURE_MAP, [10, 20, 30])
 
-        set(score, 50)
-        set(lives, STARTING_LIVES)
+        set(score, 20)
+        set(lives, 3)
         set(has_key, true)
 
-        show("Your adventure begins!")
-
-        // Explore the environment
-        move(right, 3)
-        move(up, 2)
-
-        // Collect treasure
-        set(score, score + TREASURE_MAP[0])
-        show(score)
-
-        // Check the player's progress
-        if (has_key and score < MAX_SCORE)
-            show("You found the key and can continue!")
-            move(right, 2)
-        else
-            show("You cannot continue yet!")
-        end
-
-        // Explore multiple locations
-        repeat(3)
-            move(up, 1)
-            show("Exploring...")
-        end
-
-        // Manage the player's inventory
         set(inventory, ["key", "map"])
         push(inventory, "treasure")
-        show(inventory)
 
-        // Calculate the final score
-        define(double_score, amount)
-            return(amount * 2)
+        show(inventory)
+        show(length(inventory))
+
+        set(score, score + 30)
+
+        if (has_key and score > 40)
+            show("You unlocked the next level!")
+            move(right, 3)
+        else
+            show("Keep exploring!")
         end
 
-        set(final_score, double_score(score))
+        repeat(2)
+            move(up, 1)
+        end
+
+        define(add, a, b)
+            return(a + b)
+        end
+
+        set(bonus, add(10, 20))
+        show(bonus)
+
+        set(final_score, score + bonus)
         show(final_score)
 
-        show("Treasure quest completed!")
+        show("Sema final test completed!")
     "#;
 
     println!("========== SEMA ADVENTURE ==========\n");
     println!("{}", source);
-    println!("\n========== EXECUTION EVENTS ==========\n");
 
     let tokens = match lexer::tokenize(source) {
         Ok(tokens) => tokens,
         Err(error) => {
-            println!("Lexer error: {}", error);
+            println!("\n========== LEXER ERROR ==========");
+            println!("{}", error);
             return;
         }
     };
@@ -78,80 +150,55 @@ fn main() {
     let statements = match parser.parse() {
         Ok(statements) => statements,
         Err(error) => {
-            println!("Parser error: {}", error);
+            println!("\n========== PARSER ERROR ==========");
+            println!("{}", error);
             return;
         }
     };
 
+    println!("\n========== SEMANTIC ANALYSIS ==========");
+
+    match analyze(&statements) {
+        Ok(()) => {
+            println!("Semantic analysis successful!");
+            println!("No semantic errors found.");
+        }
+
+        Err(errors) => {
+            println!("Semantic analysis failed!");
+            println!("Found {} semantic error(s):\n", errors.len());
+
+            for (index, error) in errors.iter().enumerate() {
+                println!("BUG {:03} | {}", index + 1, error.code);
+                println!("CATEGORY   | {}", error.category);
+                println!("TYPE       | {:?}", error.kind);
+
+                match &error.location {
+                    Some(location) => {
+                        println!(
+                            "LOCATION   | Line {}, Column {}",
+                            location.line, location.column
+                        );
+                    }
+                    None => println!("LOCATION   | Unknown"),
+                }
+
+                println!("PROBLEM    | {}", error.message);
+                println!("SUGGESTION | {}", error.suggestion);
+                println!();
+            }
+
+            println!("Execution stopped because of semantic errors.");
+            return;
+        }
+    }
+
+    println!("\n========== EXECUTION EVENTS ==========\n");
+
     match evaluate(&statements) {
         Ok(actions) => {
             for (index, action) in actions.iter().enumerate() {
-                print!("{:03} | ", index + 1);
-
-                match action {
-                    GameAction::VariableCreated { name, value } => {
-                        println!("VARIABLE CREATED | {} = {:?}", name, value);
-                    }
-
-                    GameAction::VariableUpdated { name, value } => {
-                        println!("VARIABLE UPDATED | {} = {:?}", name, value);
-                    }
-
-                    GameAction::Show { value } => {
-                        println!("SHOW | {:?}", value);
-                    }
-
-                    GameAction::ConditionEvaluated { result } => {
-                        println!("CONDITION EVALUATED | {}", result);
-                    }
-
-                    GameAction::Move {
-                        direction,
-                        distance,
-                    } => {
-                        println!("PLAYER MOVES | {:?} by {}", direction, distance);
-                    }
-
-                    GameAction::LoopStarted { count } => {
-                        println!("LOOP STARTED | {} repetitions", count);
-                    }
-
-                    GameAction::LoopIteration { iteration, total } => {
-                        println!("LOOP ITERATION | {} of {}", iteration, total);
-                    }
-
-                    GameAction::LoopEnded { completed } => {
-                        println!("LOOP ENDED | completed: {}", completed);
-                    }
-
-                    GameAction::WhileStarted => {
-                        println!("WHILE LOOP STARTED");
-                    }
-
-                    GameAction::WhileIteration { iteration } => {
-                        println!("WHILE ITERATION | {}", iteration);
-                    }
-
-                    GameAction::WhileEnded { completed } => {
-                        println!("WHILE LOOP ENDED | completed: {}", completed);
-                    }
-
-                    GameAction::FunctionDefined { name } => {
-                        println!("FUNCTION DEFINED | {}", name);
-                    }
-
-                    GameAction::FunctionCalled { name } => {
-                        println!("FUNCTION CALLED | {}", name);
-                    }
-
-                    GameAction::FunctionReturned { name, value } => {
-                        println!("FUNCTION RETURNED | {} = {:?}", name, value);
-                    }
-
-                    GameAction::FunctionEnded { name } => {
-                        println!("FUNCTION ENDED | {}", name);
-                    }
-                }
+                print_action(action, index + 1);
             }
 
             println!("\n========== EXECUTION COMPLETED ==========");
@@ -159,7 +206,8 @@ fn main() {
         }
 
         Err(error) => {
-            println!("Execution error: {}", error);
+            println!("\n========== EXECUTION ERROR ==========");
+            println!("{}", error);
         }
     }
 }

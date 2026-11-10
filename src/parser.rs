@@ -1,4 +1,4 @@
-use crate::lexer::Token;
+use crate::lexer::{SourceLocation, SpannedToken, Token};
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Operator {
@@ -70,10 +70,20 @@ pub enum Expr {
         name: String,
         arguments: Vec<Expr>,
     },
+
+    Located {
+        expression: Box<Expr>,
+        location: SourceLocation,
+    },
 }
 
 #[derive(Debug, Clone)]
 pub enum Statement {
+    Located {
+        statement: Box<Statement>,
+        location: SourceLocation,
+    },
+
     Set {
         name: String,
         value: Expr,
@@ -128,23 +138,23 @@ pub enum Statement {
 }
 
 pub struct Parser<'a> {
-    tokens: &'a [Token],
+    tokens: &'a [SpannedToken],
     position: usize,
 }
 
 impl<'a> Parser<'a> {
-    pub fn new(tokens: &'a [Token]) -> Self {
+    pub fn new(tokens: &'a [SpannedToken]) -> Self {
         Self {
             tokens,
             position: 0,
         }
     }
 
-    fn current(&self) -> &Token {
+    fn current(&self) -> &SpannedToken {
         &self.tokens[self.position]
     }
 
-    fn advance(&mut self) -> Token {
+    fn advance(&mut self) -> SpannedToken {
         let token = self.current().clone();
 
         if self.position < self.tokens.len() - 1 {
@@ -155,7 +165,7 @@ impl<'a> Parser<'a> {
     }
 
     fn check(&self, expected: &Token) -> bool {
-        self.current() == expected
+        &self.current().token == expected
     }
 
     fn expect(&mut self, expected: Token) -> Result<(), String> {
@@ -163,11 +173,22 @@ impl<'a> Parser<'a> {
             self.advance();
             Ok(())
         } else {
+            let location = &self.current().location;
+
             Err(format!(
-                "Expected {:?}, found {:?}",
+                "Expected {:?}, found {:?} at line {}, column {}",
                 expected,
-                self.current()
+                self.current().token,
+                location.line,
+                location.column
             ))
+        }
+    }
+
+    fn located(&self, expression: Expr, location: SourceLocation) -> Expr {
+        Expr::Located {
+            expression: Box::new(expression),
+            location,
         }
     }
 
@@ -195,28 +216,39 @@ impl<'a> Parser<'a> {
     }
 
     fn parse_statement(&mut self) -> Result<Statement, String> {
-        match self.current() {
-            Token::Set => self.parse_set(),
-            Token::Const => self.parse_const(),
-            Token::Show => self.parse_show(),
-            Token::Move => self.parse_move(),
-            Token::If => self.parse_if(),
-            Token::Repeat => self.parse_repeat(),
-            Token::While => self.parse_while(),
-            Token::Define => self.parse_function_definition(),
-            Token::Return => self.parse_return(),
+        let location = self.current().location.clone();
 
-            Token::Identifier(_) => self.parse_function_call(),
+        let statement = match &self.current().token {
+            Token::Set => self.parse_set()?,
+            Token::Const => self.parse_const()?,
+            Token::Show => self.parse_show()?,
+            Token::Move => self.parse_move()?,
+            Token::If => self.parse_if()?,
+            Token::Repeat => self.parse_repeat()?,
+            Token::While => self.parse_while()?,
+            Token::Define => self.parse_function_definition()?,
+            Token::Return => self.parse_return()?,
+            Token::Identifier(_) => self.parse_function_call()?,
 
-            token => Err(format!("Unexpected token in statement: {:?}", token)),
-        }
+            token => {
+                return Err(format!(
+                    "Unexpected token in statement: {:?} at line {}, column {}",
+                    token, location.line, location.column
+                ));
+            }
+        };
+
+        Ok(Statement::Located {
+            statement: Box::new(statement),
+            location,
+        })
     }
 
     fn parse_set(&mut self) -> Result<Statement, String> {
         self.expect(Token::Set)?;
         self.expect(Token::LeftParen)?;
 
-        let name = match self.advance() {
+        let name = match self.advance().token {
             Token::Identifier(name) => name,
             token => {
                 return Err(format!("Expected variable name, found {:?}", token));
@@ -251,7 +283,7 @@ impl<'a> Parser<'a> {
         self.expect(Token::Const)?;
         self.expect(Token::LeftParen)?;
 
-        let name = match self.advance() {
+        let name = match self.advance().token {
             Token::Identifier(name) => name,
             token => {
                 return Err(format!("Expected constant name, found {:?}", token));
@@ -371,7 +403,7 @@ impl<'a> Parser<'a> {
         self.expect(Token::Define)?;
         self.expect(Token::LeftParen)?;
 
-        let name = match self.advance() {
+        let name = match self.advance().token {
             Token::Identifier(name) => name,
             token => {
                 return Err(format!("Expected function name, found {:?}", token));
@@ -383,7 +415,7 @@ impl<'a> Parser<'a> {
         while self.check(&Token::Comma) {
             self.advance();
 
-            let parameter = match self.advance() {
+            let parameter = match self.advance().token {
                 Token::Identifier(parameter) => parameter,
                 token => {
                     return Err(format!("Expected parameter name, found {:?}", token));
@@ -414,7 +446,7 @@ impl<'a> Parser<'a> {
     }
 
     fn parse_function_call(&mut self) -> Result<Statement, String> {
-        let name = match self.advance() {
+        let name = match self.advance().token {
             Token::Identifier(name) => name,
             _ => unreachable!(),
         };
@@ -495,7 +527,7 @@ impl<'a> Parser<'a> {
         let mut expression = self.parse_addition()?;
 
         loop {
-            let operator = match self.current() {
+            let operator = match &self.current().token {
                 Token::EqualEqual => Comparison::Equal,
                 Token::NotEqual => Comparison::NotEqual,
                 Token::Less => Comparison::Less,
@@ -523,7 +555,7 @@ impl<'a> Parser<'a> {
         let mut expression = self.parse_multiplication()?;
 
         loop {
-            let operator = match self.current() {
+            let operator = match &self.current().token {
                 Token::Plus => Operator::Add,
                 Token::Minus => Operator::Subtract,
                 _ => break,
@@ -547,7 +579,7 @@ impl<'a> Parser<'a> {
         let mut expression = self.parse_unary()?;
 
         loop {
-            let operator = match self.current() {
+            let operator = match &self.current().token {
                 Token::Multiply => Operator::Multiply,
                 Token::Divide => Operator::Divide,
                 _ => break,
@@ -578,14 +610,17 @@ impl<'a> Parser<'a> {
     }
 
     fn parse_primary(&mut self) -> Result<Expr, String> {
-        match self.advance() {
-            Token::Number(number) => Ok(Expr::Number(number)),
+        let spanned = self.advance();
+        let location = spanned.location;
 
-            Token::String(string) => Ok(Expr::String(string)),
+        let expression = match spanned.token {
+            Token::Number(number) => Expr::Number(number),
 
-            Token::True => Ok(Expr::Boolean(true)),
+            Token::String(string) => Expr::String(string),
 
-            Token::False => Ok(Expr::Boolean(false)),
+            Token::True => Expr::Boolean(true),
+
+            Token::False => Expr::Boolean(false),
 
             Token::Identifier(name) => {
                 let mut expression = if self.check(&Token::LeftParen) {
@@ -625,7 +660,7 @@ impl<'a> Parser<'a> {
                     };
                 }
 
-                Ok(expression)
+                expression
             }
 
             Token::LeftBracket => {
@@ -645,7 +680,7 @@ impl<'a> Parser<'a> {
 
                 self.expect(Token::RightBracket)?;
 
-                Ok(Expr::Array(elements))
+                Expr::Array(elements)
             }
 
             Token::LeftParen => {
@@ -653,10 +688,17 @@ impl<'a> Parser<'a> {
 
                 self.expect(Token::RightParen)?;
 
-                Ok(expression)
+                expression
             }
 
-            token => Err(format!("Unexpected token in expression: {:?}", token)),
-        }
+            token => {
+                return Err(format!(
+                    "Unexpected token in expression: {:?} at line {}, column {}",
+                    token, location.line, location.column
+                ));
+            }
+        };
+
+        Ok(self.located(expression, location))
     }
 }

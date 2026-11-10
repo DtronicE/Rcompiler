@@ -1,4 +1,16 @@
 #[derive(Debug, Clone, PartialEq)]
+pub struct SourceLocation {
+    pub line: usize,
+    pub column: usize,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct SpannedToken {
+    pub token: Token,
+    pub location: SourceLocation,
+}
+
+#[derive(Debug, Clone, PartialEq)]
 pub enum Token {
     Identifier(String),
     Number(i64),
@@ -39,226 +51,302 @@ pub enum Token {
     Eof,
 }
 
-pub fn tokenize(source: &str) -> Result<Vec<Token>, String> {
-    let mut tokens = Vec::new();
-    let mut chars = source.chars().peekable();
+struct Lexer {
+    chars: Vec<char>,
+    position: usize,
+    line: usize,
+    column: usize,
+}
 
-    while let Some(&ch) = chars.peek() {
-        match ch {
-            ' ' | '\t' | '\r' | '\n' => {
-                chars.next();
-            }
-
-            '/' => {
-                chars.next();
-
-                match chars.peek() {
-                    Some('/') => {
-                        chars.next();
-
-                        while let Some(c) = chars.next() {
-                            if c == '\n' {
-                                break;
-                            }
-                        }
-                    }
-
-                    Some('c') => {
-                        chars.next();
-
-                        let mut previous = ' ';
-                        let mut closed = false;
-
-                        while let Some(c) = chars.next() {
-                            if previous == 'c' && c == '/' {
-                                closed = true;
-                                break;
-                            }
-
-                            previous = c;
-                        }
-
-                        if !closed {
-                            return Err("Unterminated multiline comment. Expected c/".to_string());
-                        }
-                    }
-
-                    _ => tokens.push(Token::Divide),
-                }
-            }
-
-            '(' => {
-                chars.next();
-                tokens.push(Token::LeftParen);
-            }
-
-            ')' => {
-                chars.next();
-                tokens.push(Token::RightParen);
-            }
-
-            '[' => {
-                chars.next();
-                tokens.push(Token::LeftBracket);
-            }
-
-            ']' => {
-                chars.next();
-                tokens.push(Token::RightBracket);
-            }
-
-            ',' => {
-                chars.next();
-                tokens.push(Token::Comma);
-            }
-
-            '+' => {
-                chars.next();
-                tokens.push(Token::Plus);
-            }
-
-            '-' => {
-                chars.next();
-                tokens.push(Token::Minus);
-            }
-
-            '*' => {
-                chars.next();
-                tokens.push(Token::Multiply);
-            }
-
-            '=' => {
-                chars.next();
-
-                if chars.peek() == Some(&'=') {
-                    chars.next();
-                    tokens.push(Token::EqualEqual);
-                } else {
-                    tokens.push(Token::Equal);
-                }
-            }
-
-            '!' => {
-                chars.next();
-
-                if chars.peek() == Some(&'=') {
-                    chars.next();
-                    tokens.push(Token::NotEqual);
-                } else {
-                    return Err("Unexpected character: !".to_string());
-                }
-            }
-
-            '<' => {
-                chars.next();
-
-                if chars.peek() == Some(&'=') {
-                    chars.next();
-                    tokens.push(Token::LessEqual);
-                } else {
-                    tokens.push(Token::Less);
-                }
-            }
-
-            '>' => {
-                chars.next();
-
-                if chars.peek() == Some(&'=') {
-                    chars.next();
-                    tokens.push(Token::GreaterEqual);
-                } else {
-                    tokens.push(Token::Greater);
-                }
-            }
-
-            '.' => {
-                chars.next();
-                tokens.push(Token::Dot);
-            }
-
-            '"' => {
-                chars.next();
-
-                let mut value = String::new();
-                let mut closed = false;
-
-                while let Some(c) = chars.next() {
-                    if c == '"' {
-                        closed = true;
-                        break;
-                    }
-
-                    value.push(c);
-                }
-
-                if !closed {
-                    return Err("Unterminated string".to_string());
-                }
-
-                tokens.push(Token::String(value));
-            }
-
-            '0'..='9' => {
-                let mut number = String::new();
-
-                while let Some(&c) = chars.peek() {
-                    if c.is_ascii_digit() {
-                        number.push(c);
-                        chars.next();
-                    } else {
-                        break;
-                    }
-                }
-
-                let value = number
-                    .parse::<i64>()
-                    .map_err(|_| "Invalid number".to_string())?;
-
-                tokens.push(Token::Number(value));
-            }
-
-            _ if ch.is_alphabetic() || ch == '_' => {
-                let mut identifier = String::new();
-
-                while let Some(&c) = chars.peek() {
-                    if c.is_alphanumeric() || c == '_' {
-                        identifier.push(c);
-                        chars.next();
-                    } else {
-                        break;
-                    }
-                }
-
-                let token = match identifier.as_str() {
-                    "set" => Token::Set,
-                    "const" => Token::Const,
-                    "show" => Token::Show,
-                    "move" => Token::Move,
-                    "if" => Token::If,
-                    "else" => Token::Else,
-                    "end" => Token::End,
-                    "repeat" => Token::Repeat,
-                    "while" => Token::While,
-                    "define" => Token::Define,
-                    "return" => Token::Return,
-                    "true" => Token::True,
-                    "false" => Token::False,
-                    "and" => Token::And,
-                    "or" => Token::Or,
-                    "not" => Token::Not,
-                    _ => Token::Identifier(identifier),
-                };
-
-                tokens.push(token);
-            }
-
-            _ => {
-                return Err(format!("Unexpected character: {}", ch));
-            }
+impl Lexer {
+    fn new(source: &str) -> Self {
+        Self {
+            chars: source.chars().collect(),
+            position: 0,
+            line: 1,
+            column: 1,
         }
     }
 
-    tokens.push(Token::Eof);
+    fn current(&self) -> Option<char> {
+        self.chars.get(self.position).copied()
+    }
 
-    Ok(tokens)
+    fn advance(&mut self) -> Option<char> {
+        let ch = self.current()?;
+
+        self.position += 1;
+
+        if ch == '\n' {
+            self.line += 1;
+            self.column = 1;
+        } else {
+            self.column += 1;
+        }
+
+        Some(ch)
+    }
+
+    fn location(&self) -> SourceLocation {
+        SourceLocation {
+            line: self.line,
+            column: self.column,
+        }
+    }
+
+    fn add_token(tokens: &mut Vec<SpannedToken>, token: Token, location: SourceLocation) {
+        tokens.push(SpannedToken { token, location });
+    }
+
+    fn tokenize(mut self) -> Result<Vec<SpannedToken>, String> {
+        let mut tokens = Vec::new();
+
+        while let Some(ch) = self.current() {
+            if ch.is_whitespace() {
+                self.advance();
+                continue;
+            }
+
+            let location = self.location();
+
+            match ch {
+                '/' => {
+                    self.advance();
+
+                    match self.current() {
+                        Some('/') => {
+                            self.advance();
+
+                            while let Some(c) = self.current() {
+                                self.advance();
+
+                                if c == '\n' {
+                                    break;
+                                }
+                            }
+                        }
+
+                        Some('c') => {
+                            self.advance();
+
+                            let mut closed = false;
+
+                            while let Some(c) = self.advance() {
+                                if c == '/' && self.chars[self.position - 2] == 'c' {
+                                    closed = true;
+                                    break;
+                                }
+                            }
+
+                            if !closed {
+                                return Err(format!(
+                                    "Unterminated multiline comment at line {}, column {}. Expected c/",
+                                    location.line, location.column
+                                ));
+                            }
+                        }
+
+                        _ => Self::add_token(&mut tokens, Token::Divide, location),
+                    }
+                }
+
+                '(' => {
+                    self.advance();
+                    Self::add_token(&mut tokens, Token::LeftParen, location);
+                }
+
+                ')' => {
+                    self.advance();
+                    Self::add_token(&mut tokens, Token::RightParen, location);
+                }
+
+                '[' => {
+                    self.advance();
+                    Self::add_token(&mut tokens, Token::LeftBracket, location);
+                }
+
+                ']' => {
+                    self.advance();
+                    Self::add_token(&mut tokens, Token::RightBracket, location);
+                }
+
+                ',' => {
+                    self.advance();
+                    Self::add_token(&mut tokens, Token::Comma, location);
+                }
+
+                '+' => {
+                    self.advance();
+                    Self::add_token(&mut tokens, Token::Plus, location);
+                }
+
+                '-' => {
+                    self.advance();
+                    Self::add_token(&mut tokens, Token::Minus, location);
+                }
+
+                '*' => {
+                    self.advance();
+                    Self::add_token(&mut tokens, Token::Multiply, location);
+                }
+
+                '=' => {
+                    self.advance();
+
+                    let token = if self.current() == Some('=') {
+                        self.advance();
+                        Token::EqualEqual
+                    } else {
+                        Token::Equal
+                    };
+
+                    Self::add_token(&mut tokens, token, location);
+                }
+
+                '!' => {
+                    self.advance();
+
+                    if self.current() == Some('=') {
+                        self.advance();
+                        Self::add_token(&mut tokens, Token::NotEqual, location);
+                    } else {
+                        return Err(format!(
+                            "Unexpected character '!' at line {}, column {}",
+                            location.line, location.column
+                        ));
+                    }
+                }
+
+                '<' => {
+                    self.advance();
+
+                    let token = if self.current() == Some('=') {
+                        self.advance();
+                        Token::LessEqual
+                    } else {
+                        Token::Less
+                    };
+
+                    Self::add_token(&mut tokens, token, location);
+                }
+
+                '>' => {
+                    self.advance();
+
+                    let token = if self.current() == Some('=') {
+                        self.advance();
+                        Token::GreaterEqual
+                    } else {
+                        Token::Greater
+                    };
+
+                    Self::add_token(&mut tokens, token, location);
+                }
+
+                '.' => {
+                    self.advance();
+                    Self::add_token(&mut tokens, Token::Dot, location);
+                }
+
+                '"' => {
+                    self.advance();
+
+                    let mut value = String::new();
+                    let mut closed = false;
+
+                    while let Some(c) = self.current() {
+                        if c == '"' {
+                            self.advance();
+                            closed = true;
+                            break;
+                        }
+
+                        value.push(c);
+                        self.advance();
+                    }
+
+                    if !closed {
+                        return Err(format!(
+                            "Unterminated string at line {}, column {}",
+                            location.line, location.column
+                        ));
+                    }
+
+                    Self::add_token(&mut tokens, Token::String(value), location);
+                }
+
+                '0'..='9' => {
+                    let mut number = String::new();
+
+                    while let Some(c) = self.current() {
+                        if c.is_ascii_digit() {
+                            number.push(c);
+                            self.advance();
+                        } else {
+                            break;
+                        }
+                    }
+
+                    let value = number.parse::<i64>().map_err(|_| {
+                        format!(
+                            "Invalid number at line {}, column {}",
+                            location.line, location.column
+                        )
+                    })?;
+
+                    Self::add_token(&mut tokens, Token::Number(value), location);
+                }
+
+                _ if ch.is_alphabetic() || ch == '_' => {
+                    let mut identifier = String::new();
+
+                    while let Some(c) = self.current() {
+                        if c.is_alphanumeric() || c == '_' {
+                            identifier.push(c);
+                            self.advance();
+                        } else {
+                            break;
+                        }
+                    }
+
+                    let token = match identifier.as_str() {
+                        "set" => Token::Set,
+                        "const" => Token::Const,
+                        "show" => Token::Show,
+                        "move" => Token::Move,
+                        "if" => Token::If,
+                        "else" => Token::Else,
+                        "end" => Token::End,
+                        "repeat" => Token::Repeat,
+                        "while" => Token::While,
+                        "define" => Token::Define,
+                        "return" => Token::Return,
+                        "true" => Token::True,
+                        "false" => Token::False,
+                        "and" => Token::And,
+                        "or" => Token::Or,
+                        "not" => Token::Not,
+                        _ => Token::Identifier(identifier),
+                    };
+
+                    Self::add_token(&mut tokens, token, location);
+                }
+
+                _ => {
+                    return Err(format!(
+                        "Unexpected character '{}' at line {}, column {}",
+                        ch, location.line, location.column
+                    ));
+                }
+            }
+        }
+
+        Self::add_token(&mut tokens, Token::Eof, self.location());
+
+        Ok(tokens)
+    }
+}
+
+pub fn tokenize(source: &str) -> Result<Vec<SpannedToken>, String> {
+    Lexer::new(source).tokenize()
 }
