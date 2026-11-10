@@ -120,6 +120,32 @@ fn attach_locations(actions: &mut [GameAction], start: usize, location: Option<&
     }
 }
 
+fn format_runtime_error(message: String, location: Option<&SourceLocation>) -> String {
+    // An inner statement may already have reported its precise location.
+    // Preserve that diagnostic instead of replacing it with an outer location.
+    if message.starts_with("RUNTIME ERROR |") {
+        return message;
+    }
+
+    let mut diagnostic = String::from("RUNTIME ERROR | RUN001\n");
+
+    match location {
+        Some(location) => {
+            diagnostic.push_str(&format!(
+                "LOCATION      | Line {}, Column {}\n",
+                location.line, location.column
+            ));
+        }
+        None => {
+            diagnostic.push_str("LOCATION      | Unknown\n");
+        }
+    }
+
+    diagnostic.push_str(&format!("PROBLEM       | {}", message));
+
+    diagnostic
+}
+
 pub fn evaluate(statements: &[Statement]) -> Result<Vec<GameAction>, String> {
     let mut variables = HashMap::new();
     let mut constants = HashSet::new();
@@ -164,12 +190,12 @@ fn execute_statements(
         let location = statement_location(statement);
         let statement = unwrap_statement(statement);
 
-        consume_step(steps)?;
-
         let action_start = actions.len();
 
-        // The closure lets us attach source locations even when a statement
-        // returns early from a loop, condition, or function.
+        if let Err(error) = consume_step(steps) {
+            return Err(format_runtime_error(error, location.as_ref()));
+        }
+
         let result = (|| -> Result<ExecutionFlow, String> {
             match statement {
                 Statement::Located { .. } => {
@@ -624,11 +650,16 @@ fn execute_statements(
             Ok(ExecutionFlow::Continue)
         })();
 
-        // Attach this statement's location to its own events.
-        // Events already located by nested statements are left untouched.
         attach_locations(actions, action_start, location.as_ref());
 
-        match result? {
+        let flow = match result {
+            Ok(flow) => flow,
+            Err(error) => {
+                return Err(format_runtime_error(error, location.as_ref()));
+            }
+        };
+
+        match flow {
             ExecutionFlow::Continue => {}
             ExecutionFlow::Return(value) => {
                 return Ok(ExecutionFlow::Return(value));
