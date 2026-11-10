@@ -780,9 +780,13 @@ fn evaluate_expression(
     call_depth: usize,
 ) -> Result<Value, String> {
     match expression {
-        Expr::Located { expression, .. } => evaluate_expression(
+        Expr::Located {
+            expression,
+            location,
+        } => evaluate_expression(
             expression, variables, constants, functions, actions, steps, call_depth,
-        ),
+        )
+        .map_err(|error| format_runtime_error(error, Some(location))),
 
         Expr::Number(number) => Ok(Value::Number(*number)),
 

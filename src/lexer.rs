@@ -47,11 +47,21 @@ pub struct LexicalError {
 
 impl fmt::Display for LexicalError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(
+        writeln!(formatter, "{} | {}", self.code, self.category)?;
+
+        writeln!(
             formatter,
-            "{} | {} | Line {}, Column {} | {}",
-            self.category, self.code, self.location.line, self.location.column, self.message
-        )
+            " --> line {}, column {}",
+            self.location.line, self.location.column
+        )?;
+
+        writeln!(formatter, " error: {}", self.message)?;
+
+        if !self.suggestion.is_empty() {
+            write!(formatter, " help: {}", self.suggestion)?;
+        }
+
+        Ok(())
     }
 }
 

@@ -13,7 +13,10 @@ fn unexpected_else_is_rejected() {
 else
     show("Unexpected else")
 "#;
-    assert!(parse_source(source).is_err());
+
+    let error = parse_source(source).unwrap_err();
+    assert!(error.contains("PAR001"));
+    assert!(error.contains("SYNTAX"));
 }
 
 #[test]
@@ -23,7 +26,9 @@ show("Hello")
 else
     show("Unexpected else")
 "#;
-    assert!(parse_source(source).is_err());
+
+    let error = parse_source(source).unwrap_err();
+    assert!(error.contains("PAR001"));
 }
 
 #[test]
@@ -32,7 +37,9 @@ fn unexpected_end_is_rejected() {
 show("Hello")
 end
 "#;
-    assert!(parse_source(source).is_err());
+
+    let error = parse_source(source).unwrap_err();
+    assert!(error.contains("PAR001"));
 }
 
 #[test]
@@ -41,7 +48,10 @@ fn missing_if_end_is_rejected() {
 if (10 > 5)
     show("Hello")
 "#;
-    assert!(parse_source(source).is_err());
+
+    let error = parse_source(source).unwrap_err();
+    assert!(error.contains("PAR008"));
+    assert!(error.contains("help:"));
 }
 
 #[test]
@@ -49,5 +59,40 @@ fn missing_closing_parenthesis_is_rejected() {
     let source = r#"
 show("Hello"
 "#;
-    assert!(parse_source(source).is_err());
+
+    let error = parse_source(source).unwrap_err();
+    assert!(error.contains("PAR002"));
+    assert!(error.contains("line"));
+}
+
+#[test]
+fn missing_closing_bracket_reports_par003() {
+    let source = r#"
+set(items, [1, 2, 3)
+"#;
+
+    let error = parse_source(source).unwrap_err();
+    assert!(error.contains("PAR003"));
+}
+
+#[test]
+fn invalid_constant_name_reports_par006() {
+    let source = r#"
+const(lowercase, 10)
+"#;
+
+    let error = parse_source(source).unwrap_err();
+    assert!(error.contains("PAR006"));
+}
+
+#[test]
+fn duplicate_function_parameter_reports_par007() {
+    let source = r#"
+define(add, value, value)
+    return(value)
+end
+"#;
+
+    let error = parse_source(source).unwrap_err();
+    assert!(error.contains("PAR007"));
 }

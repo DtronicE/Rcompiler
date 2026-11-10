@@ -19,13 +19,44 @@ impl fmt::Display for CompileError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             CompileError::Lexical(message) => {
-                write!(formatter, "Lexical analysis failed: {}", message)
+                write!(formatter, "Compilation failed:\n{}", message)
             }
+
             CompileError::Syntax(message) => {
-                write!(formatter, "Parsing failed: {}", message)
+                write!(formatter, "Compilation failed:\n{}", message)
             }
+
             CompileError::Semantic(errors) => {
-                write!(formatter, "Semantic analysis failed: {:?}", errors)
+                writeln!(formatter, "Compilation failed:")?;
+
+                for (index, error) in errors.iter().enumerate() {
+                    if index > 0 {
+                        writeln!(formatter)?;
+                    }
+
+                    writeln!(formatter, "{} | {}", error.code, error.category)?;
+
+                    match &error.location {
+                        Some(location) => {
+                            writeln!(
+                                formatter,
+                                " --> line {}, column {}",
+                                location.line, location.column
+                            )?;
+                        }
+                        None => {
+                            writeln!(formatter, " --> source location unavailable")?;
+                        }
+                    }
+
+                    writeln!(formatter, " error: {}", error.message)?;
+
+                    if !error.suggestion.is_empty() {
+                        writeln!(formatter, " help: {}", error.suggestion)?;
+                    }
+                }
+
+                Ok(())
             }
         }
     }
@@ -43,8 +74,9 @@ impl fmt::Display for RunError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             RunError::Compile(error) => write!(formatter, "{}", error),
+
             RunError::Runtime(message) => {
-                write!(formatter, "Runtime execution failed: {}", message)
+                write!(formatter, "Runtime execution failed:\n{}", message)
             }
         }
     }

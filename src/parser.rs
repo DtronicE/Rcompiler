@@ -149,21 +149,87 @@ impl<'a> Parser<'a> {
         &self.current().token == expected
     }
 
+    fn token_name(token: &Token) -> &'static str {
+        match token {
+            Token::LeftParen => "'('",
+            Token::RightParen => "')'",
+            Token::LeftBracket => "'['",
+            Token::RightBracket => "']'",
+            Token::Comma => "','",
+            Token::Set => "'set'",
+            Token::Const => "'const'",
+            Token::Show => "'show'",
+            Token::Move => "'move'",
+            Token::If => "'if'",
+            Token::Else => "'else'",
+            Token::End => "'end'",
+            Token::Repeat => "'repeat'",
+            Token::While => "'while'",
+            Token::Define => "'define'",
+            Token::Return => "'return'",
+            Token::Plus => "'+'",
+            Token::Minus => "'-'",
+            Token::Multiply => "'*'",
+            Token::Divide => "'/'",
+            Token::EqualEqual => "'=='",
+            Token::NotEqual => "'!='",
+            Token::Less => "'<'",
+            Token::Greater => "'>'",
+            Token::LessEqual => "'<='",
+            Token::GreaterEqual => "'>='",
+            Token::And => "'and'",
+            Token::Or => "'or'",
+            Token::Not => "'not'",
+            Token::True => "'true'",
+            Token::False => "'false'",
+            Token::Identifier(_) => "identifier",
+            Token::Number(_) => "number",
+            Token::String(_) => "string",
+            Token::Eof => "end of input",
+            _ => "token",
+        }
+    }
+
+    fn error(
+        &self,
+        code: &str,
+        message: &str,
+        suggestion: &str,
+        location: &SourceLocation,
+    ) -> String {
+        format!(
+            "{} | SYNTAX\n--> line {}, column {}\nerror: {}\nhelp: {}",
+            code, location.line, location.column, message, suggestion
+        )
+    }
+
     fn expect(&mut self, expected: Token) -> Result<(), String> {
         if self.check(&expected) {
             self.advance();
-            Ok(())
-        } else {
-            let location = &self.current().location;
-
-            Err(format!(
-                "Expected {:?}, found {:?} at line {}, column {}",
-                expected,
-                self.current().token,
-                location.line,
-                location.column
-            ))
+            return Ok(());
         }
+
+        let current = self.current();
+        let location = current.location.clone();
+
+        let (code, suggestion) = match expected {
+            Token::RightParen => ("PAR002", "Add ')' to close this expression or statement."),
+            Token::RightBracket => ("PAR003", "Add ']' to close this array or index."),
+            Token::Comma => ("PAR004", "Add a comma ',' between the arguments."),
+            Token::End => ("PAR008", "Add 'end' to close this block."),
+            _ => ("PAR001", "Check the syntax and add the expected token."),
+        };
+
+        Err(self.error(
+            code,
+            &format!(
+                "Expected {}, found {}.",
+                Self::token_name(&expected),
+                Self::token_name(&current.token)
+            ),
+            suggestion,
+            &location,
+        ))
     }
 
     fn located(&self, expression: Expr, location: SourceLocation) -> Expr {
@@ -206,11 +272,15 @@ impl<'a> Parser<'a> {
             Token::Define => self.parse_function_definition()?,
             Token::Return => self.parse_return()?,
             Token::Identifier(_) => self.parse_function_call()?,
-
             token => {
-                return Err(format!(
-                    "Unexpected token in statement: {:?} at line {}, column {}",
-                    token, location.line, location.column
+                return Err(self.error(
+                    "PAR001",
+                    &format!(
+                        "Unexpected {} where a statement was expected.",
+                        Self::token_name(token)
+                    ),
+                    "Start a statement with set, const, show, move, if, repeat, while, define, return, or a function call.",
+                    &location,
                 ));
             }
         };
@@ -225,10 +295,20 @@ impl<'a> Parser<'a> {
         self.expect(Token::Set)?;
         self.expect(Token::LeftParen)?;
 
+        let name_location = self.current().location.clone();
+
         let name = match self.advance().token {
             Token::Identifier(name) => name,
             token => {
-                return Err(format!("Expected variable name, found {:?}", token));
+                return Err(self.error(
+                    "PAR005",
+                    &format!(
+                        "Expected a variable name, found {}.",
+                        Self::token_name(&token)
+                    ),
+                    "Use a valid identifier as the first argument to set.",
+                    &name_location,
+                ));
             }
         };
 
@@ -260,10 +340,20 @@ impl<'a> Parser<'a> {
         self.expect(Token::Const)?;
         self.expect(Token::LeftParen)?;
 
+        let name_location = self.current().location.clone();
+
         let name = match self.advance().token {
             Token::Identifier(name) => name,
             token => {
-                return Err(format!("Expected constant name, found {:?}", token));
+                return Err(self.error(
+                    "PAR005",
+                    &format!(
+                        "Expected a constant name, found {}.",
+                        Self::token_name(&token)
+                    ),
+                    "Provide a valid identifier as the first argument to const.",
+                    &name_location,
+                ));
             }
         };
 
@@ -273,9 +363,11 @@ impl<'a> Parser<'a> {
                 .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_');
 
         if !valid_name {
-            return Err(format!(
-                "Invalid constant name '{}'. Constants must start with an uppercase letter and contain only uppercase letters, numbers, and underscores.",
-                name
+            return Err(self.error(
+                "PAR006",
+                &format!("Invalid constant name '{}'.", name),
+                "Constants must start with an uppercase letter and contain only uppercase letters, numbers, and underscores.",
+                &name_location,
             ));
         }
 
@@ -377,10 +469,20 @@ impl<'a> Parser<'a> {
         self.expect(Token::Define)?;
         self.expect(Token::LeftParen)?;
 
+        let name_location = self.current().location.clone();
+
         let name = match self.advance().token {
             Token::Identifier(name) => name,
             token => {
-                return Err(format!("Expected function name, found {:?}", token));
+                return Err(self.error(
+                    "PAR005",
+                    &format!(
+                        "Expected a function name, found {}.",
+                        Self::token_name(&token)
+                    ),
+                    "Provide a valid function identifier.",
+                    &name_location,
+                ));
             }
         };
 
@@ -389,17 +491,32 @@ impl<'a> Parser<'a> {
         while self.check(&Token::Comma) {
             self.advance();
 
+            let parameter_location = self.current().location.clone();
+
             let parameter = match self.advance().token {
                 Token::Identifier(parameter) => parameter,
                 token => {
-                    return Err(format!("Expected parameter name, found {:?}", token));
+                    return Err(self.error(
+                        "PAR005",
+                        &format!(
+                            "Expected a parameter name, found {}.",
+                            Self::token_name(&token)
+                        ),
+                        "Use a valid identifier for each function parameter.",
+                        &parameter_location,
+                    ));
                 }
             };
 
             if parameters.contains(&parameter) {
-                return Err(format!(
-                    "Duplicate parameter '{}' in function '{}'",
-                    parameter, name
+                return Err(self.error(
+                    "PAR007",
+                    &format!(
+                        "Duplicate parameter '{}' in function '{}'.",
+                        parameter, name
+                    ),
+                    "Give every function parameter a unique name.",
+                    &parameter_location,
                 ));
             }
 
@@ -559,15 +676,20 @@ impl<'a> Parser<'a> {
                 _ => break,
             };
 
+            let location = self.current().location.clone();
+
             self.advance();
 
             let right = self.parse_unary()?;
 
-            expression = Expr::Binary {
-                left: Box::new(expression),
-                operator,
-                right: Box::new(right),
-            };
+            expression = self.located(
+                Expr::Binary {
+                    left: Box::new(expression),
+                    operator,
+                    right: Box::new(right),
+                },
+                location,
+            );
         }
 
         Ok(expression)
@@ -666,9 +788,14 @@ impl<'a> Parser<'a> {
             }
 
             token => {
-                return Err(format!(
-                    "Unexpected token in expression: {:?} at line {}, column {}",
-                    token, location.line, location.column
+                return Err(self.error(
+                    "PAR001",
+                    &format!(
+                        "Unexpected {} where an expression was expected.",
+                        Self::token_name(&token)
+                    ),
+                    "Provide a number, string, boolean, variable, array, function call, or parenthesized expression.",
+                    &location,
                 ));
             }
         };

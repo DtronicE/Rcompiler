@@ -48,7 +48,6 @@ fn normal_program_executes_successfully() {
     "#;
 
     let statements = prepare(source);
-
     let actions = evaluate(&statements).expect("Valid program should execute successfully");
 
     assert!(!actions.is_empty());
@@ -63,7 +62,6 @@ fn division_by_zero_reports_runtime_error() {
     "#;
 
     let statements = prepare(source);
-
     let error = evaluate(&statements).expect_err("Division by zero should fail");
 
     assert!(error.contains("RUN001"));
@@ -79,7 +77,6 @@ fn array_index_out_of_bounds_reports_runtime_error() {
     "#;
 
     let statements = prepare(source);
-
     let error = evaluate(&statements).expect_err("Invalid array index should fail");
 
     assert!(error.contains("RUN001"));
@@ -96,7 +93,6 @@ fn invalid_array_removal_reports_runtime_error() {
     "#;
 
     let statements = prepare(source);
-
     let error = evaluate(&statements).expect_err("Invalid removal index should fail");
 
     assert!(error.contains("RUN001"));
@@ -117,7 +113,6 @@ fn function_runtime_error_preserves_original_location() {
     "#;
 
     let statements = prepare(source);
-
     let error = evaluate(&statements).expect_err("Function division by zero should fail");
 
     assert!(error.contains("RUN001"));
@@ -139,10 +134,26 @@ fn loop_runtime_error_preserves_original_location() {
     "#;
 
     let statements = prepare(source);
-
     let error = evaluate(&statements).expect_err("Division by zero inside loop should fail");
 
     assert!(error.contains("RUN001"));
     assert!(error.contains("Division by zero"));
     assert!(error.contains("Line 6"));
+}
+
+#[test]
+fn multiline_expression_error_reports_expression_location() {
+    let source = r#"
+        set(result,
+            100 / 0
+        )
+    "#;
+
+    let statements = prepare(source);
+    let error = evaluate(&statements).expect_err("Division by zero should fail");
+
+    println!("ACTUAL ERROR:\n{}", error);
+    assert!(error.contains("RUN001"));
+    assert!(error.contains("Division by zero"));
+    assert!(error.contains("Line 3"));
 }
