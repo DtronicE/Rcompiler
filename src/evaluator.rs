@@ -81,6 +81,12 @@ enum ExecutionFlow {
     Return(Value),
 }
 
+struct FunctionCallContext<'a> {
+    actions: &'a mut Vec<GameAction>,
+    steps: &'a mut usize,
+    call_depth: usize,
+}
+
 fn unwrap_statement(statement: &Statement) -> &Statement {
     match statement {
         Statement::Located { statement, .. } => unwrap_statement(statement),
@@ -626,8 +632,16 @@ fn execute_statements(
 
                     _ => {
                         execute_function_call(
-                            name, arguments, variables, constants, functions, actions, steps,
-                            call_depth,
+                            name,
+                            arguments,
+                            variables,
+                            constants,
+                            functions,
+                            FunctionCallContext {
+                                actions,
+                                steps,
+                                call_depth,
+                            },
                         )?;
                     }
                 },
@@ -676,10 +690,14 @@ fn execute_function_call(
     variables: &HashMap<String, Value>,
     constants: &mut HashSet<String>,
     functions: &mut HashMap<String, Function>,
-    actions: &mut Vec<GameAction>,
-    steps: &mut usize,
-    call_depth: usize,
+    context: FunctionCallContext<'_>,
 ) -> Result<Option<Value>, String> {
+    let FunctionCallContext {
+        actions,
+        steps,
+        call_depth,
+    } = context;
+
     let function = functions
         .get(name)
         .cloned()
@@ -861,9 +879,11 @@ fn evaluate_expression(
                     variables,
                     &mut constants.clone(),
                     functions,
-                    actions,
-                    steps,
-                    call_depth,
+                    FunctionCallContext {
+                        actions,
+                        steps,
+                        call_depth,
+                    },
                 )?;
 
                 result.ok_or_else(|| format!("Function '{}' did not return a value", name))
