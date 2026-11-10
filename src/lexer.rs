@@ -1,10 +1,6 @@
+pub use crate::diagnostics::SourceLocation;
+use crate::diagnostics::{Diagnostic, DiagnosticSeverity};
 use std::fmt;
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct SourceLocation {
-    pub line: usize,
-    pub column: usize,
-}
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct SpannedToken {
@@ -47,21 +43,16 @@ pub struct LexicalError {
 
 impl fmt::Display for LexicalError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        writeln!(formatter, "{} | {}", self.code, self.category)?;
+        let diagnostic = Diagnostic {
+            code: self.code.clone(),
+            category: self.category.clone(),
+            severity: DiagnosticSeverity::Error,
+            message: self.message.clone(),
+            suggestion: self.suggestion.clone(),
+            location: Some(self.location.clone()),
+        };
 
-        writeln!(
-            formatter,
-            " --> line {}, column {}",
-            self.location.line, self.location.column
-        )?;
-
-        writeln!(formatter, " error: {}", self.message)?;
-
-        if !self.suggestion.is_empty() {
-            write!(formatter, " help: {}", self.suggestion)?;
-        }
-
-        Ok(())
+        write!(formatter, "{}", diagnostic)
     }
 }
 

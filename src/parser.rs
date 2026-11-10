@@ -1,3 +1,4 @@
+use crate::diagnostics::{Diagnostic, DiagnosticSeverity};
 use crate::lexer::{SourceLocation, SpannedToken, Token};
 
 #[derive(Debug, Clone, PartialEq)]
@@ -118,6 +119,52 @@ pub enum Statement {
     Return(Expr),
 }
 
+#[derive(Debug, Clone, PartialEq)]
+pub struct ParserError {
+    pub code: String,
+    pub category: String,
+    pub message: String,
+    pub suggestion: String,
+    pub location: SourceLocation,
+}
+
+impl ParserError {
+    pub fn diagnostic(&self) -> Diagnostic {
+        Diagnostic {
+            code: self.code.clone(),
+            category: self.category.clone(),
+            severity: DiagnosticSeverity::Error,
+            message: self.message.clone(),
+            suggestion: self.suggestion.clone(),
+            location: Some(self.location.clone()),
+        }
+    }
+}
+
+impl From<&ParserError> for Diagnostic {
+    fn from(error: &ParserError) -> Self {
+        error.diagnostic()
+    }
+}
+
+impl std::fmt::Display for ParserError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        writeln!(formatter, "{} | {}", self.code, self.category)?;
+        writeln!(
+            formatter,
+            " --> line {}, column {}",
+            self.location.line, self.location.column
+        )?;
+        writeln!(formatter, " error: {}", self.message)?;
+
+        if !self.suggestion.is_empty() {
+            write!(formatter, " help: {}", self.suggestion)?;
+        }
+
+        Ok(())
+    }
+}
+
 pub struct Parser<'a> {
     tokens: &'a [SpannedToken],
     position: usize,
@@ -197,10 +244,15 @@ impl<'a> Parser<'a> {
         suggestion: &str,
         location: &SourceLocation,
     ) -> String {
-        format!(
-            "{} | SYNTAX\n--> line {}, column {}\nerror: {}\nhelp: {}",
-            code, location.line, location.column, message, suggestion
-        )
+        let error = ParserError {
+            code: code.to_string(),
+            category: "SYNTAX".to_string(),
+            message: message.to_string(),
+            suggestion: suggestion.to_string(),
+            location: location.clone(),
+        };
+
+        error.to_string()
     }
 
     fn expect(&mut self, expected: Token) -> Result<(), String> {

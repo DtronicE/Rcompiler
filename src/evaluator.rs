@@ -1,5 +1,6 @@
 use std::collections::{HashMap, HashSet};
 
+use crate::diagnostics::{Diagnostic, DiagnosticSeverity};
 use crate::lexer::SourceLocation;
 use crate::parser::{Comparison, Direction, Expr, LogicalOperator, Operator, Statement};
 
@@ -127,29 +128,21 @@ fn attach_locations(actions: &mut [GameAction], start: usize, location: Option<&
 }
 
 fn format_runtime_error(message: String, location: Option<&SourceLocation>) -> String {
-    // An inner statement may already have reported its precise location.
-    // Preserve that diagnostic instead of replacing it with an outer location.
-    if message.starts_with("RUNTIME ERROR |") {
+    // Preserve an inner diagnostic if it already contains a precise location.
+    if message.starts_with("RUN001 | RUNTIME") {
         return message;
     }
 
-    let mut diagnostic = String::from("RUNTIME ERROR | RUN001\n");
+    let diagnostic = Diagnostic {
+        code: "RUN001".to_string(),
+        category: "RUNTIME".to_string(),
+        severity: DiagnosticSeverity::Error,
+        message,
+        suggestion: String::new(),
+        location: location.cloned(),
+    };
 
-    match location {
-        Some(location) => {
-            diagnostic.push_str(&format!(
-                "LOCATION      | Line {}, Column {}\n",
-                location.line, location.column
-            ));
-        }
-        None => {
-            diagnostic.push_str("LOCATION      | Unknown\n");
-        }
-    }
-
-    diagnostic.push_str(&format!("PROBLEM       | {}", message));
-
-    diagnostic
+    diagnostic.to_string()
 }
 
 pub fn evaluate(statements: &[Statement]) -> Result<Vec<GameAction>, String> {

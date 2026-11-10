@@ -1,5 +1,6 @@
 use std::collections::{HashMap, HashSet};
 
+use crate::diagnostics::{Diagnostic, DiagnosticSeverity};
 use crate::lexer::SourceLocation;
 use crate::parser::{Expr, Statement};
 
@@ -57,6 +58,25 @@ pub struct SemanticError {
     pub message: String,
     pub suggestion: String,
     pub location: Option<SourceLocation>,
+}
+
+impl SemanticError {
+    pub fn diagnostic(&self) -> Diagnostic {
+        Diagnostic {
+            code: self.code.clone(),
+            category: self.category.clone(),
+            severity: DiagnosticSeverity::Error,
+            message: self.message.clone(),
+            suggestion: self.suggestion.clone(),
+            location: self.location.clone(),
+        }
+    }
+}
+
+impl From<&SemanticError> for Diagnostic {
+    fn from(error: &SemanticError) -> Self {
+        error.diagnostic()
+    }
 }
 
 #[derive(Clone, Default)]
@@ -215,8 +235,6 @@ impl Analyzer {
                         value,
                     );
 
-                    // Remember the rejected declaration so later references
-                    // do not generate a misleading undefined-variable error.
                     scope.rejected_constants.insert(name.clone());
                 } else if scope.constants.contains(name) {
                     self.report_at_expression(

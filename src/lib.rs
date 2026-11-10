@@ -1,3 +1,4 @@
+pub mod diagnostics;
 pub mod evaluator;
 pub mod lexer;
 pub mod parser;
@@ -34,26 +35,7 @@ impl fmt::Display for CompileError {
                         writeln!(formatter)?;
                     }
 
-                    writeln!(formatter, "{} | {}", error.code, error.category)?;
-
-                    match &error.location {
-                        Some(location) => {
-                            writeln!(
-                                formatter,
-                                " --> line {}, column {}",
-                                location.line, location.column
-                            )?;
-                        }
-                        None => {
-                            writeln!(formatter, " --> source location unavailable")?;
-                        }
-                    }
-
-                    writeln!(formatter, " error: {}", error.message)?;
-
-                    if !error.suggestion.is_empty() {
-                        writeln!(formatter, " help: {}", error.suggestion)?;
-                    }
+                    write!(formatter, "{}", error.diagnostic())?;
                 }
 
                 Ok(())

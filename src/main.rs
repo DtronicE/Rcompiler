@@ -1,3 +1,4 @@
+mod diagnostics;
 mod evaluator;
 mod lexer;
 mod parser;
