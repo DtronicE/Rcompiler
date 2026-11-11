@@ -1,0 +1,16 @@
+set(score, 10)
+set(bonus, 5)
+set(total, score + bonus)
+
+show("SEMA calculation")
+show(total)
+
+if(total > 10)
+    show("Excellent!")
+else
+    show("Keep learning!")
+end
+
+repeat(3)
+    show("SEMA is running")
+end

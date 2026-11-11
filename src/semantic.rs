@@ -16,6 +16,7 @@ pub enum SemanticErrorKind {
     ReturnOutsideFunction,
     InvalidBuiltinUsage,
     ConstantDeclarationInFunction,
+    InvalidImport,
 }
 
 impl SemanticErrorKind {
@@ -31,6 +32,7 @@ impl SemanticErrorKind {
             Self::ReturnOutsideFunction => "SEM008",
             Self::InvalidBuiltinUsage => "SEM009",
             Self::ConstantDeclarationInFunction => "SEM010",
+            Self::InvalidImport => "SEM011",
         }
     }
 
@@ -46,6 +48,7 @@ impl SemanticErrorKind {
             }
             Self::ReturnOutsideFunction => "CONTROL_FLOW",
             Self::InvalidBuiltinUsage => "BUILTIN",
+            Self::InvalidImport => "MODULE",
         }
     }
 }
@@ -96,6 +99,7 @@ struct PendingFunction {
 
 struct Analyzer {
     functions: HashMap<String, usize>,
+    imported_modules: HashSet<String>,
     pending_functions: Vec<PendingFunction>,
     errors: Vec<SemanticError>,
 }
@@ -104,6 +108,7 @@ impl Analyzer {
     fn new() -> Self {
         Self {
             functions: HashMap::new(),
+            imported_modules: HashSet::new(),
             pending_functions: Vec::new(),
             errors: Vec::new(),
         }
@@ -202,6 +207,24 @@ impl Analyzer {
                 location,
             } => {
                 self.analyze_statement(statement, scope, inside_function, Some(location.clone()));
+            }
+
+            Statement::Import { module } => {
+                if inside_function {
+                    self.report(
+                        SemanticErrorKind::InvalidImport,
+                        format!("Module '{}' cannot be imported inside a function.", module),
+                        "Move this import to the top level of the program.".to_string(),
+                        statement_location,
+                    );
+                } else if !self.imported_modules.insert(module.clone()) {
+                    self.report(
+                        SemanticErrorKind::InvalidImport,
+                        format!("Module '{}' has already been imported.", module),
+                        "Import each module only once.".to_string(),
+                        statement_location,
+                    );
+                }
             }
 
             Statement::Set { name, value } => {
@@ -477,6 +500,18 @@ impl Analyzer {
         argument_count: usize,
         location: Option<SourceLocation>,
     ) {
+        if let Some((module, _function)) = name.split_once('.')
+            && !self.imported_modules.contains(module)
+        {
+            self.report(
+                SemanticErrorKind::UndefinedFunction,
+                format!("Module '{}' has not been imported.", module),
+                format!("Add `import {}` before using this function.", module),
+                location,
+            );
+            return;
+        }
+
         match self.functions.get(name).copied() {
             Some(expected_count) => {
                 if expected_count != argument_count {

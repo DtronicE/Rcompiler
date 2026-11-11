@@ -1,15 +1,20 @@
-mod diagnostics;
-mod evaluator;
-mod lexer;
+use std::env;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
 
-#[allow(dead_code)]
-mod parser;
+use rcompiler::artifact::CompiledArtifact;
+use rcompiler::evaluator::{self, GameAction};
+use rcompiler::{compile_file_with_diagnostics, run_file};
 
-mod semantic;
-
-use evaluator::{GameAction, evaluate};
-use parser::parse_with_diagnostics;
-use semantic::analyze;
+fn print_usage() {
+    println!("SEMA — Simple, expressive programming for interactive worlds");
+    println!();
+    println!("Usage:");
+    println!("  sema run <file.sm|file.sema>  Execute a source or compiled program");
+    println!("  sema check <file.sm>          Check a program without executing it");
+    println!("  sema build <file.sm>          Compile a program into an artifact");
+}
 
 fn print_action(action: &GameAction, index: usize) {
     let (action, location) = match action {
@@ -74,119 +79,186 @@ fn print_action(action: &GameAction, index: usize) {
     }
 }
 
-fn main() {
-    let source = r#"
-        show("Welcome to the Sema final test!")
-
-        const(MAX_SCORE, 100)
-
-        set(score, 20)
-        set(lives, 3)
-        set(has_key, true)
-
-        set(inventory, ["key", "map"])
-        push(inventory, "treasure")
-
-        show(inventory)
-        show(length(inventory))
-
-        set(score, score + 30)
-
-        if (has_key and score > 40)
-            show("You unlocked the next level!")
-            move(right, 3)
-        else
-            show("Keep exploring!")
-        end
-
-        repeat(2)
-            move(up, 1)
-        end
-
-        define(add, a, b)
-            return(a + b)
-        end
-
-        set(bonus, add(10, 20))
-        show(bonus)
-
-        set(final_score, score + bonus)
-        show(final_score)
-
-        show("Sema final test completed!")
-    "#;
-
-    println!("========== SEMA ADVENTURE ==========\n");
-    println!("{}", source);
-
-    let tokens = match lexer::tokenize(source) {
-        Ok(tokens) => tokens,
-        Err(error) => {
-            println!("\n========== LEXER ERROR ==========");
-            println!("{}", error);
-            return;
-        }
-    };
-
-    let statements = match parse_with_diagnostics(&tokens) {
-        Ok(statements) => statements,
-        Err(error) => {
-            println!("\n========== PARSER ERROR ==========");
-            println!("{}", error);
-            return;
-        }
-    };
-
-    println!("\n========== SEMANTIC ANALYSIS ==========");
-
-    match analyze(&statements) {
-        Ok(()) => {
-            println!("Semantic analysis successful!");
-            println!("No semantic errors found.");
-        }
-        Err(errors) => {
-            println!("Semantic analysis failed!");
-            println!("Found {} semantic error(s):\n", errors.len());
-
-            for (index, error) in errors.iter().enumerate() {
-                println!("BUG {:03} | {}", index + 1, error.code);
-                println!("CATEGORY   | {}", error.category);
-                println!("TYPE       | {:?}", error.kind);
-
-                match &error.location {
-                    Some(location) => {
-                        println!(
-                            "LOCATION   | Line {}, Column {}",
-                            location.line, location.column
-                        );
-                    }
-                    None => println!("LOCATION   | Unknown"),
-                }
-
-                println!("PROBLEM    | {}", error.message);
-                println!("SUGGESTION | {}", error.suggestion);
-                println!();
-            }
-
-            println!("Execution stopped because of semantic errors.");
-            return;
-        }
+fn validate_source_file(path: &Path, command: &str) -> Result<(), String> {
+    if !path.exists() {
+        return Err(format!("File '{}' does not exist.", path.display()));
     }
 
-    println!("\n========== EXECUTION EVENTS ==========\n");
+    if !path.is_file() {
+        return Err(format!("'{}' is not a file.", path.display()));
+    }
 
-    match evaluate(&statements) {
-        Ok(actions) => {
-            for (index, action) in actions.iter().enumerate() {
-                print_action(action, index + 1);
-            }
+    let extension = path.extension().and_then(|extension| extension.to_str());
 
-            println!("\n========== EXECUTION COMPLETED ==========");
-            println!("Total events: {}", actions.len());
+    let valid_extension = match command {
+        "run" => matches!(extension, Some("sm" | "sema")),
+        "check" | "build" => extension == Some("sm"),
+        _ => false,
+    };
+
+    if !valid_extension {
+        return Err(match command {
+            "run" => format!(
+                "Invalid program file '{}'. Sema execution accepts .sm source files and .sema compiled artifacts.",
+                path.display()
+            ),
+            _ => format!(
+                "Invalid source file '{}'. Sema {} requires a .sm source file.",
+                path.display(),
+                command
+            ),
+        });
+    }
+
+    Ok(())
+}
+
+fn execute_actions(actions: &[GameAction]) -> ExitCode {
+    println!("========== EXECUTION EVENTS ==========\n");
+
+    for (index, action) in actions.iter().enumerate() {
+        print_action(action, index + 1);
+    }
+
+    println!("\n========== EXECUTION COMPLETED ==========");
+    println!("Total events: {}", actions.len());
+
+    ExitCode::SUCCESS
+}
+
+fn execute_compiled_file(path: &Path) -> Result<Vec<GameAction>, String> {
+    let source = fs::read_to_string(path).map_err(|error| {
+        format!(
+            "Could not read compiled artifact '{}': {}",
+            path.display(),
+            error
+        )
+    })?;
+
+    let artifact = CompiledArtifact::from_json(&source)
+        .map_err(|error| format!("Could not load compiled artifact: {}", error))?;
+
+    evaluator::evaluate(&artifact.statements)
+        .map_err(|error| format!("Runtime execution failed:\n{}", error))
+}
+
+fn execute_file(path: &Path) -> ExitCode {
+    println!("Running {}...\n", path.display());
+
+    let result = match path.extension().and_then(|extension| extension.to_str()) {
+        Some("sm") => run_file(path).map_err(|error| error.to_string()),
+        Some("sema") => execute_compiled_file(path),
+        _ => unreachable!("File extension was already validated"),
+    };
+
+    match result {
+        Ok(actions) => execute_actions(&actions),
+        Err(error) => {
+            eprintln!("\n========== EXECUTION FAILED ==========");
+            eprintln!("{}", error);
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn check_file(path: &Path) -> ExitCode {
+    println!("Checking {}...\n", path.display());
+
+    match compile_file_with_diagnostics(path) {
+        Ok(_) => {
+            println!("Sema check successful.");
+            println!("No compilation errors found.");
+            ExitCode::SUCCESS
         }
         Err(error) => {
-            println!("\n========== EXECUTION ERROR ==========");
-            println!("{}", error);
+            eprintln!("Compilation failed:");
+            eprintln!("{}", error);
+            ExitCode::FAILURE
         }
+    }
+}
+
+fn build_file(path: &Path) -> ExitCode {
+    println!("Building {}...\n", path.display());
+
+    let statements = match compile_file_with_diagnostics(path) {
+        Ok(statements) => statements,
+        Err(error) => {
+            eprintln!("Build failed:");
+            eprintln!("{}", error);
+            return ExitCode::FAILURE;
+        }
+    };
+
+    let statement_count = statements.len();
+    let artifact = CompiledArtifact::new(statements);
+
+    let serialized = match artifact.to_json() {
+        Ok(json) => json,
+        Err(error) => {
+            eprintln!("Build failed:");
+            eprintln!("Could not serialize compiled program: {}", error);
+            return ExitCode::FAILURE;
+        }
+    };
+
+    let output_path: PathBuf = path.with_extension("sema");
+
+    if let Err(error) = fs::write(&output_path, serialized) {
+        eprintln!("Build failed:");
+        eprintln!(
+            "Could not write compiled artifact '{}': {}",
+            output_path.display(),
+            error
+        );
+        return ExitCode::FAILURE;
+    }
+
+    println!("Build successful.");
+    println!("Compiled artifact: {}", output_path.display());
+    println!("Format version: {}", artifact.format_version);
+    println!("Compiled statements: {}", statement_count);
+
+    ExitCode::SUCCESS
+}
+
+fn main() -> ExitCode {
+    let args: Vec<String> = env::args().skip(1).collect();
+
+    if args.len() == 1 && matches!(args[0].as_str(), "help" | "--help" | "-h") {
+        print_usage();
+        return ExitCode::SUCCESS;
+    }
+
+    if args.is_empty() {
+        print_usage();
+        return ExitCode::SUCCESS;
+    }
+
+    if args.len() != 2 {
+        eprintln!("Error: Expected a command and one program file.\n");
+        print_usage();
+        return ExitCode::FAILURE;
+    }
+
+    let command = &args[0];
+    let path = Path::new(&args[1]);
+
+    if !matches!(command.as_str(), "run" | "check" | "build") {
+        eprintln!("Error: Unknown command '{}'.\n", command);
+        print_usage();
+        return ExitCode::FAILURE;
+    }
+
+    if let Err(error) = validate_source_file(path, command) {
+        eprintln!("Error: {}", error);
+        return ExitCode::FAILURE;
+    }
+
+    match command.as_str() {
+        "run" => execute_file(path),
+        "check" => check_file(path),
+        "build" => build_file(path),
+        _ => unreachable!(),
     }
 }

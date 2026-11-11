@@ -1,0 +1,3 @@
+show("Hello from Sema!")
+set(score, 100)
+show(score)

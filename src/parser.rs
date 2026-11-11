@@ -1,7 +1,7 @@
 use crate::diagnostics::{Diagnostic, DiagnosticSeverity};
 use crate::lexer::{SourceLocation, SpannedToken, Token};
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum Operator {
     Add,
     Subtract,
@@ -9,7 +9,7 @@ pub enum Operator {
     Divide,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum Comparison {
     Equal,
     NotEqual,
@@ -19,13 +19,13 @@ pub enum Comparison {
     GreaterEqual,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum LogicalOperator {
     And,
     Or,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum Direction {
     Up,
     Down,
@@ -33,7 +33,7 @@ pub enum Direction {
     Right,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub enum Expr {
     Number(i64),
     String(String),
@@ -70,11 +70,14 @@ pub enum Expr {
     },
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub enum Statement {
     Located {
         statement: Box<Statement>,
         location: SourceLocation,
+    },
+    Import {
+        module: String,
     },
     Set {
         name: String,
@@ -195,6 +198,7 @@ impl<'a> Parser<'a> {
             Token::LeftBracket => "'['",
             Token::RightBracket => "']'",
             Token::Comma => "','",
+            Token::Dot => "'.'",
             Token::Set => "'set'",
             Token::Const => "'const'",
             Token::Show => "'show'",
@@ -206,6 +210,7 @@ impl<'a> Parser<'a> {
             Token::While => "'while'",
             Token::Define => "'define'",
             Token::Return => "'return'",
+            Token::Import => "'import'",
             Token::Plus => "'+'",
             Token::Minus => "'-'",
             Token::Multiply => "'*'",
@@ -289,12 +294,10 @@ impl<'a> Parser<'a> {
         }
     }
 
-    /// Preserves the original String-based parser API.
     pub fn parse(&mut self) -> Result<Vec<Statement>, String> {
         self.parse_diagnostics().map_err(|error| error.to_string())
     }
 
-    /// Parses source tokens and returns structured syntax errors.
     pub fn parse_diagnostics(&mut self) -> Result<Vec<Statement>, ParserError> {
         self.parse_block(false)
     }
@@ -318,6 +321,7 @@ impl<'a> Parser<'a> {
         let location = self.current().location.clone();
 
         let statement = match &self.current().token {
+            Token::Import => self.parse_import()?,
             Token::Set => self.parse_set()?,
             Token::Const => self.parse_const()?,
             Token::Show => self.parse_show()?,
@@ -335,7 +339,7 @@ impl<'a> Parser<'a> {
                         "Unexpected {} where a statement was expected.",
                         Self::token_name(token)
                     ),
-                    "Start a statement with set, const, show, move, if, repeat, while, define, return, or a function call.",
+                    "Start a statement with import, set, const, show, move, if, repeat, while, define, return, or a function call.",
                     &location,
                 ));
             }
@@ -345,6 +349,29 @@ impl<'a> Parser<'a> {
             statement: Box::new(statement),
             location,
         })
+    }
+
+    fn parse_import(&mut self) -> Result<Statement, ParserError> {
+        self.expect(Token::Import)?;
+
+        let location = self.current().location.clone();
+
+        let module = match self.advance().token {
+            Token::Identifier(name) => name,
+            token => {
+                return Err(self.error(
+                    "PAR005",
+                    &format!(
+                        "Expected a module name after import, found {}.",
+                        Self::token_name(&token)
+                    ),
+                    "Write an import followed by a module name, for example: import math.",
+                    &location,
+                ));
+            }
+        };
+
+        Ok(Statement::Import { module })
     }
 
     fn parse_set(&mut self) -> Result<Statement, ParserError> {
@@ -592,12 +619,7 @@ impl<'a> Parser<'a> {
         })
     }
 
-    fn parse_function_call(&mut self) -> Result<Statement, ParserError> {
-        let name = match self.advance().token {
-            Token::Identifier(name) => name,
-            _ => unreachable!(),
-        };
-
+    fn parse_call_arguments(&mut self) -> Result<Vec<Expr>, ParserError> {
         self.expect(Token::LeftParen)?;
 
         let mut arguments = Vec::new();
@@ -615,6 +637,42 @@ impl<'a> Parser<'a> {
         }
 
         self.expect(Token::RightParen)?;
+
+        Ok(arguments)
+    }
+
+    fn parse_function_call(&mut self) -> Result<Statement, ParserError> {
+        let first_name = match self.advance().token {
+            Token::Identifier(name) => name,
+            _ => unreachable!(),
+        };
+
+        let name = if self.check(&Token::Dot) {
+            self.advance();
+
+            let function_location = self.current().location.clone();
+
+            let function_name = match self.advance().token {
+                Token::Identifier(name) => name,
+                token => {
+                    return Err(self.error(
+                        "PAR001",
+                        &format!(
+                            "Expected a function name after '.', found {}.",
+                            Self::token_name(&token)
+                        ),
+                        "Use module.function(arguments) to call an imported module function.",
+                        &function_location,
+                    ));
+                }
+            };
+
+            format!("{}.{}", first_name, function_name)
+        } else {
+            first_name
+        };
+
+        let arguments = self.parse_call_arguments()?;
 
         Ok(Statement::FunctionCall { name, arguments })
     }
@@ -772,24 +830,35 @@ impl<'a> Parser<'a> {
             Token::False => Expr::Boolean(false),
 
             Token::Identifier(name) => {
-                let mut expression = if self.check(&Token::LeftParen) {
+                let mut expression = if self.check(&Token::Dot) {
                     self.advance();
 
-                    let mut arguments = Vec::new();
+                    let function_location = self.current().location.clone();
 
-                    if !self.check(&Token::RightParen) {
-                        loop {
-                            arguments.push(self.parse_expression()?);
-
-                            if self.check(&Token::Comma) {
-                                self.advance();
-                            } else {
-                                break;
-                            }
+                    let function_name = match self.advance().token {
+                        Token::Identifier(function_name) => function_name,
+                        token => {
+                            return Err(self.error(
+                                "PAR001",
+                                &format!(
+                                    "Expected a function name after '.', found {}.",
+                                    Self::token_name(&token)
+                                ),
+                                "Use module.function(arguments) to call an imported module function.",
+                                &function_location,
+                            ));
                         }
-                    }
+                    };
 
-                    self.expect(Token::RightParen)?;
+                    let qualified_name = format!("{}.{}", name, function_name);
+                    let arguments = self.parse_call_arguments()?;
+
+                    Expr::FunctionCall {
+                        name: qualified_name,
+                        arguments,
+                    }
+                } else if self.check(&Token::LeftParen) {
+                    let arguments = self.parse_call_arguments()?;
 
                     Expr::FunctionCall { name, arguments }
                 } else {
@@ -857,9 +926,6 @@ impl<'a> Parser<'a> {
     }
 }
 
-/// Structured parser entry point.
-///
-/// Returns a ParserError directly instead of formatting it into a String.
 pub fn parse_with_diagnostics(tokens: &[SpannedToken]) -> Result<Vec<Statement>, ParserError> {
     let mut parser = Parser::new(tokens);
     parser.parse_diagnostics()

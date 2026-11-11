@@ -1,10 +1,13 @@
+pub mod artifact;
 pub mod diagnostics;
 pub mod evaluator;
 pub mod lexer;
+pub mod module_loader;
 pub mod parser;
 pub mod semantic;
 
 use std::fmt;
+use std::path::Path;
 
 use evaluator::GameAction;
 use parser::Statement;
@@ -14,6 +17,7 @@ pub enum CompileDiagnosticError {
     Lexical(lexer::LexicalError),
     Syntax(parser::ParserError),
     Semantic(Vec<semantic::SemanticError>),
+    Module(String),
 }
 
 impl fmt::Display for CompileDiagnosticError {
@@ -34,6 +38,7 @@ impl fmt::Display for CompileDiagnosticError {
 
                 Ok(())
             }
+            CompileDiagnosticError::Module(message) => write!(formatter, "{}", message),
         }
     }
 }
@@ -45,12 +50,15 @@ pub enum CompileError {
     Lexical(String),
     Syntax(String),
     Semantic(Vec<semantic::SemanticError>),
+    Module(String),
 }
 
 impl fmt::Display for CompileError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            CompileError::Lexical(message) | CompileError::Syntax(message) => {
+            CompileError::Lexical(message)
+            | CompileError::Syntax(message)
+            | CompileError::Module(message) => {
                 write!(formatter, "Compilation failed:\n{}", message)
             }
             CompileError::Semantic(errors) => {
@@ -104,18 +112,50 @@ pub fn compile_with_diagnostics(source: &str) -> Result<Vec<Statement>, CompileD
     Ok(statements)
 }
 
-/// Compiles Sema source using the original String-based error API.
+/// Compiles Sema source using the String-based error API.
 pub fn compile(source: &str) -> Result<Vec<Statement>, CompileError> {
     compile_with_diagnostics(source).map_err(|error| match error {
         CompileDiagnosticError::Lexical(error) => CompileError::Lexical(error.to_string()),
         CompileDiagnosticError::Syntax(error) => CompileError::Syntax(error.to_string()),
         CompileDiagnosticError::Semantic(errors) => CompileError::Semantic(errors),
+        CompileDiagnosticError::Module(message) => CompileError::Module(message),
     })
 }
 
-/// Compiles and executes Sema source, returning structured execution events.
+/// Loads imported modules and compiles the combined program.
+pub fn compile_file_with_diagnostics(
+    path: impl AsRef<Path>,
+) -> Result<Vec<Statement>, CompileDiagnosticError> {
+    let loaded = module_loader::load_file(path).map_err(CompileDiagnosticError::Module)?;
+
+    let mut semantic_statements = loaded.imports;
+    semantic_statements.extend(loaded.statements.clone());
+
+    semantic::analyze(&semantic_statements).map_err(CompileDiagnosticError::Semantic)?;
+
+    Ok(loaded.statements)
+}
+
+/// Loads imported modules using the String-based error API.
+pub fn compile_file(path: impl AsRef<Path>) -> Result<Vec<Statement>, CompileError> {
+    compile_file_with_diagnostics(path).map_err(|error| match error {
+        CompileDiagnosticError::Lexical(error) => CompileError::Lexical(error.to_string()),
+        CompileDiagnosticError::Syntax(error) => CompileError::Syntax(error.to_string()),
+        CompileDiagnosticError::Semantic(errors) => CompileError::Semantic(errors),
+        CompileDiagnosticError::Module(message) => CompileError::Module(message),
+    })
+}
+
+/// Compiles and executes Sema source.
 pub fn run(source: &str) -> Result<Vec<GameAction>, RunError> {
     let statements = compile(source).map_err(RunError::Compile)?;
+
+    evaluator::evaluate(&statements).map_err(RunError::Runtime)
+}
+
+/// Loads, compiles, and executes a Sema file with its imported modules.
+pub fn run_file(path: impl AsRef<Path>) -> Result<Vec<GameAction>, RunError> {
+    let statements = compile_file(path).map_err(RunError::Compile)?;
 
     evaluator::evaluate(&statements).map_err(RunError::Runtime)
 }

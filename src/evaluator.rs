@@ -128,7 +128,6 @@ fn attach_locations(actions: &mut [GameAction], start: usize, location: Option<&
 }
 
 fn format_runtime_error(message: String, location: Option<&SourceLocation>) -> String {
-    // Preserve an inner diagnostic if it already contains a precise location.
     if message.starts_with("RUN001 | RUNTIME") {
         return message;
     }
@@ -199,6 +198,13 @@ fn execute_statements(
             match statement {
                 Statement::Located { .. } => {
                     unreachable!("Statement wrapper should be unwrapped")
+                }
+
+                Statement::Import { module } => {
+                    return Err(format!(
+                        "Module '{}' was not resolved before execution",
+                        module
+                    ));
                 }
 
                 Statement::Set { name, value } => {
