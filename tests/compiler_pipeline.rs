@@ -1,4 +1,6 @@
-use rcompiler::{CompileError, RunError, compile, run};
+use rcompiler::{
+    CompileDiagnosticError, CompileError, RunError, compile, compile_with_diagnostics, run,
+};
 
 #[test]
 fn valid_program_compiles_successfully() {
@@ -85,4 +87,39 @@ fn run_reports_runtime_errors() {
     let result = run(source);
 
     assert!(matches!(result, Err(RunError::Runtime(_))));
+}
+
+// Structured compiler API regression tests.
+
+#[test]
+fn structured_api_reports_lexical_errors() {
+    let result = compile_with_diagnostics("show(@)");
+
+    assert!(matches!(result, Err(CompileDiagnosticError::Lexical(_))));
+}
+
+#[test]
+fn structured_api_reports_syntax_errors() {
+    let result = compile_with_diagnostics("show(\"Hello\"");
+
+    assert!(matches!(result, Err(CompileDiagnosticError::Syntax(_))));
+}
+
+#[test]
+fn structured_api_reports_semantic_errors() {
+    let result = compile_with_diagnostics("show(missing_variable)");
+
+    assert!(matches!(result, Err(CompileDiagnosticError::Semantic(_))));
+}
+
+#[test]
+fn structured_api_compiles_valid_programs() {
+    let source = r#"
+        set(score, 100)
+        show(score)
+    "#;
+
+    let result = compile_with_diagnostics(source);
+
+    assert!(result.is_ok());
 }

@@ -1,26 +1,29 @@
+
 # Sema — A Language for Learning Through Play
 
 **Sema** is a beginner-friendly programming language designed to make learning programming simple, intuitive, and enjoyable.
 
-The idea behind Sema is simple: instead of learning programming through abstract instructions alone, learners should be able to write code, watch what happens, experiment, make mistakes, and understand how programming works through interaction.
+Instead of learning through abstract instructions alone, Sema aims to let learners write code, see what happens, experiment with ideas, solve problems, and understand programming through interaction.
 
-Sema is being developed with the vision of powering interactive educational games where players learn programming by writing instructions, solving challenges, and exploring visual worlds.
+Sema is being developed with a long-term vision of powering interactive educational games where players learn programming by writing instructions, solving challenges, and exploring visual worlds.
 
 ---
 
 ## About RCompiler
 
-**RCompiler** is the compiler and interpreter engine responsible for understanding and executing Sema programs.
+**RCompiler** is the compiler and interpreter engine for the Sema programming language.
 
-It is built using **Rust** and provides the foundation for processing Sema source code and translating program instructions into structured execution events.
+Built with **Rust**, RCompiler processes Sema source code, checks its correctness, and executes valid programs.
 
-RCompiler is designed to remain independent of any particular graphics engine. This allows different games, simulations, and interactive learning environments to use the same language-processing engine.
+Its architecture separates language processing from visual presentation. This allows different games, simulations, and educational applications to use the same language engine without depending on a particular graphics framework.
 
-## The Vision
+RCompiler is responsible for understanding and executing Sema programs. An external application can consume its execution events and decide how to represent them visually.
 
-Sema aims to make programming concepts visible and interactive.
+## Project Vision
 
-Imagine a learner writing:
+Sema aims to make programming concepts visible, understandable, and interactive.
+
+For example, a learner can write:
 
 ```sema
 set(score, 100)
@@ -34,33 +37,37 @@ end
 move(right, 3)
 ```
 
-In a visual learning environment, these instructions could cause a character to move, display a message, or interact with objects in the game world.
+In an educational game, these instructions could display a message, update a score, or move a character through a game world.
 
-The goal is to connect the code learners write with the actions they see.
+The goal is to connect the instructions learners write with meaningful actions they can observe.
 
-Possible visual learning experiences include:
+Possible learning experiences include:
 
-- **Variables:** Data represented by containers that characters can interact with.
-- **Booleans:** Visual switches representing true and false.
-- **Output:** Characters delivering messages to display points.
-- **Movement:** Characters following instructions written in code.
-- **Errors:** Visual obstacles that help learners understand and correct mistakes.
-- **Functions:** Reusable instructions represented through meaningful in-game actions.
+- **Variables:** Representing information through interactive objects.
+- **Booleans:** Using visual switches to represent true and false.
+- **Output:** Displaying messages and feedback.
+- **Movement:** Controlling characters through programming instructions.
+- **Conditions:** Making decisions that affect the game world.
+- **Loops:** Repeating actions to solve challenges.
+- **Functions:** Creating reusable instructions.
+- **Errors:** Learning from mistakes through understandable feedback.
 
-These are part of the broader vision for Sema's educational game ecosystem.
+These experiences represent the broader vision for the Sema ecosystem.
+
+---
 
 ## Language Design
 
-Sema is designed around readable, consistent syntax.
+Sema is designed around readable and consistent syntax.
 
-Its design goals include:
+Its main design principles are:
 
-- Simple syntax that is approachable for beginners.
-- Clear and predictable programming rules.
-- Helpful error messages with source locations.
-- Consistent command structures.
+- Beginner-friendly instructions.
+- Predictable language behavior.
+- Clear syntax and programming rules.
+- Helpful diagnostics with source locations.
 - Fundamental programming concepts without unnecessary complexity.
-- Room to grow into more advanced programming experiences.
+- A foundation that can support more advanced programming features over time.
 
 Sema uses commands with parentheses and comma-separated arguments.
 
@@ -72,11 +79,17 @@ show(name)
 move(right, 3)
 ```
 
+---
+
 ## Current Language Features
 
-RCompiler currently supports the following Sema features:
+RCompiler currently supports the following Sema language features.
 
-### Variables and Constants
+### 1. Variables and Constants
+
+Variables can be created and updated using `set`.
+
+Constants are declared using `const`.
 
 ```sema
 set(score, 100)
@@ -88,14 +101,27 @@ show(score)
 show(MAX_SCORE)
 ```
 
-### Data Types
+Constants cannot be modified after declaration.
+
+### 2. Data Types
+
+Sema currently supports:
 
 - Numbers
 - Strings
 - Booleans
 - Arrays
 
-### Arithmetic
+Examples:
+
+```sema
+set(score, 100)
+set(player_name, "Alex")
+set(has_key, true)
+set(inventory, ["key", "map"])
+```
+
+### 3. Arithmetic Operations
 
 ```sema
 set(total, 10 + 20)
@@ -104,15 +130,16 @@ set(product, 5 * 4)
 set(quotient, 20 / 2)
 ```
 
-### Comparisons and Logic
+Supported arithmetic operators include:
 
-```sema
-if (score >= 50 and has_key)
-    show("You can continue!")
-end
-```
+- `+`
+- `-`
+- `*`
+- `/`
 
-Supported comparison operators:
+### 4. Comparisons and Logical Operators
+
+Sema supports comparison operators:
 
 - `==`
 - `!=`
@@ -121,15 +148,30 @@ Supported comparison operators:
 - `<=`
 - `>=`
 
-Supported logical operators:
+Logical operators:
 
 - `and`
 - `or`
 - `not`
 
-### Conditions
+Example:
 
 ```sema
+set(score, 100)
+set(has_key, true)
+
+if (score >= 50 and has_key)
+    show("You can continue!")
+end
+```
+
+### 5. Conditional Statements
+
+Use `if` and `else` to control program flow.
+
+```sema
+set(score, 75)
+
 if (score > 50)
     show("You passed!")
 else
@@ -137,9 +179,11 @@ else
 end
 ```
 
-### Loops
+### 6. Loops
 
-Repeat loops:
+**Repeat loops**
+
+Execute a block a specified number of times.
 
 ```sema
 repeat(4)
@@ -147,7 +191,9 @@ repeat(4)
 end
 ```
 
-While loops:
+**While loops**
+
+Continue executing while a condition remains true.
 
 ```sema
 set(count, 0)
@@ -157,7 +203,11 @@ while (count < 5)
 end
 ```
 
-### Movement
+Execution safeguards help prevent loops from running indefinitely.
+
+### 7. Movement
+
+Sema includes movement instructions designed for interactive environments.
 
 ```sema
 move(up, 2)
@@ -166,7 +216,11 @@ move(down, 1)
 move(left, 3)
 ```
 
-### Functions
+The evaluator represents movement through structured execution events. A game engine can interpret those events and perform the corresponding visual actions.
+
+### 8. Functions
+
+Functions allow reusable instructions to be defined and called.
 
 ```sema
 define(greet, player_name)
@@ -176,7 +230,7 @@ end
 greet("Welcome to Sema!")
 ```
 
-Functions also support parameters and return values.
+Functions support parameters and return values.
 
 ```sema
 define(add_numbers, a, b)
@@ -187,7 +241,9 @@ set(result, add_numbers(10, 20))
 show(result)
 ```
 
-### Arrays
+### 9. Arrays
+
+Arrays store collections of values.
 
 ```sema
 set(scores, [10, 20, 30])
@@ -202,16 +258,16 @@ show(length(scores))
 
 Nested arrays and indexed access are also supported.
 
-### Comments
+### 10. Comments
 
-Single-line comments:
+**Single-line comments**
 
 ```sema
 // This is a comment
 show("Hello!")
 ```
 
-Multiline comments:
+**Multiline comments**
 
 ```sema
 /c
@@ -220,63 +276,171 @@ multiline comment.
 c/
 ```
 
+---
+
 ## How RCompiler Works
 
-RCompiler processes Sema programs through a sequence of stages.
+RCompiler processes Sema programs through a compilation and execution pipeline.
 
 ```text
-       Sema Source Code
-               |
-               v
-             Lexer
-               |
-               v
-             Parser
-               |
-               v
-       Semantic Analyzer
-               |
-               v
-            Evaluator
-               |
-               v
-      Structured GameAction Events
-               |
-               v
-           Game Engine
+          Sema Source Code
+                  |
+                  v
+                Lexer
+                  |
+                  v
+                Parser
+                  |
+                  v
+          Semantic Analyzer
+                  |
+                  v
+              Evaluator
+                  |
+                  v
+       Structured GameAction Events
+                  |
+                  v
+             Game Engine
 ```
 
 ### 1. Lexical Analysis
 
-The lexer reads Sema source code and converts it into tokens.
+The lexer reads the source code and converts it into tokens.
+
+It recognizes language elements such as identifiers, numbers, strings, operators, and keywords.
+
+Invalid characters and malformed strings are reported as lexical errors.
 
 ### 2. Parsing
 
 The parser organizes tokens into structured statements and expressions.
 
+It checks whether the source code follows Sema's grammatical rules and reports syntax errors when the structure is invalid.
+
 ### 3. Semantic Analysis
 
-The semantic analyzer checks whether the program follows Sema's language rules, identifying problems such as undefined variables, invalid function calls, and constant modifications.
+The semantic analyzer checks whether a syntactically valid program follows Sema's language rules.
+
+It detects problems such as:
+
+- Undefined variables.
+- Duplicate constants.
+- Invalid constant modifications.
+- Undefined functions.
+- Duplicate function definitions.
+- Incorrect function argument counts.
+- Invalid built-in function usage.
+- Return statements outside functions.
+
+Semantic analysis can accumulate multiple errors instead of stopping at the first one.
 
 ### 4. Evaluation
 
-The evaluator executes valid statements and produces structured execution events.
+The evaluator executes semantically valid programs.
+
+It produces structured `GameAction` events representing operations such as:
+
+- Variable creation and updates.
+- Display output.
+- Condition evaluation.
+- Character movement.
+- Loop execution.
+- Function definition and calls.
+- Function returns.
 
 ### 5. Game Integration
 
-A game engine can consume these events and translate them into visual actions, animations, character movements, and interactions.
+An external game engine can consume these events and translate them into visual actions, animations, character movements, and interactions.
 
-**RCompiler handles the programming logic. The game engine handles the visual experience.**
+**RCompiler handles language processing and execution. The game engine handles the visual experience.**
 
-This separation is a fundamental part of the project's architecture.
+This separation is a fundamental part of the project architecture.
+
+---
+
+## Diagnostics and Error Handling
+
+RCompiler provides structured diagnostics to make compiler errors easier to understand and handle.
+
+It distinguishes between four major error categories:
+
+| Category | Description |
+|---|---|
+| Lexical | Invalid characters, strings, or comments |
+| Syntax | Incorrectly structured instructions |
+| Semantic | Violations of language rules |
+| Runtime | Problems encountered during execution |
+
+Compiler diagnostics can include:
+
+- Error codes.
+- Error categories.
+- Error messages.
+- Suggestions for correction.
+- Source locations containing line and column information where available.
+
+Example diagnostic format:
+
+```text
+SEM001 | SEMANTIC
+ --> Line 3, Column 10
+ error: Undefined variable 'score'
+ help: Declare the variable before using it.
+```
+
+The exact message and suggestion depend on the error.
+
+Runtime errors also preserve source locations where available, helping applications identify where execution failed.
+
+---
+
+## Execution Safety
+
+RCompiler includes safeguards to prevent programs from consuming excessive resources.
+
+Current protections include:
+
+- A maximum execution-step limit.
+- A maximum function-call depth.
+
+These safeguards help prevent infinite loops and excessive recursion from running indefinitely.
+
+---
 
 ## Public Rust API
 
-RCompiler provides two main public functions for applications that want to work with Sema.
+RCompiler exposes a public Rust API for applications that need to compile, validate, and execute Sema programs.
 
-### `compile(source)`
+The main entry points are:
+
+- `compile`
+- `compile_with_diagnostics`
+- `run`
+
+### Installation
+
+Add RCompiler as a dependency in your Rust project's `Cargo.toml`:
+
+```toml
+[dependencies]
+rcompiler = { path = "../rcompiler" }
+```
+
+Adjust the path to match your project structure.
+
+### 1. `compile(source)`
 
 Compiles and validates Sema source code without executing it.
+
+It returns:
+
+- `Ok(program)` when compilation succeeds.
+- `CompileError::Lexical` for lexical errors.
+- `CompileError::Syntax` for syntax errors.
+- `CompileError::Semantic` for semantic errors.
+
+Example:
 
 ```rust
 use rcompiler::compile;
@@ -299,9 +463,61 @@ fn main() {
 }
 ```
 
-### `run(source)`
+### 2. `compile_with_diagnostics(source)`
+
+Provides the same compilation pipeline as `compile`, but preserves structured error information.
+
+It returns:
+
+- `CompileDiagnosticError::Lexical`
+- `CompileDiagnosticError::Syntax`
+- `CompileDiagnosticError::Semantic`
+
+These errors provide access to structured diagnostic information, including error codes, categories, messages, suggestions, and source locations where available.
+
+Example:
+
+```rust
+use rcompiler::{
+    compile_with_diagnostics,
+    CompileDiagnosticError,
+};
+
+fn main() {
+    let source = r#"
+        show(missing_variable)
+    "#;
+
+    match compile_with_diagnostics(source) {
+        Ok(program) => {
+            println!("Compilation successful!");
+            println!("{:#?}", program);
+        }
+
+        Err(CompileDiagnosticError::Lexical(error)) => {
+            eprintln!("Lexical error: {}", error);
+        }
+
+        Err(CompileDiagnosticError::Syntax(error)) => {
+            eprintln!("Syntax error: {}", error);
+        }
+
+        Err(CompileDiagnosticError::Semantic(errors)) => {
+            for error in errors {
+                eprintln!("{}", error.diagnostic());
+            }
+        }
+    }
+}
+```
+
+Use this function when an application needs to inspect or handle individual compiler errors programmatically.
+
+### 3. `run(source)`
 
 Compiles and executes a Sema program, returning structured execution events.
+
+Example:
 
 ```rust
 use rcompiler::run;
@@ -319,6 +535,7 @@ fn main() {
                 println!("{:?}", event);
             }
         }
+
         Err(error) => {
             eprintln!("{}", error);
         }
@@ -326,86 +543,115 @@ fn main() {
 }
 ```
 
-The returned events can be consumed by another application, including a future Sema educational game.
+The returned events can be consumed by another application, including an educational game.
 
-## Error Handling
+### API Design
 
-RCompiler is designed to provide understandable diagnostics.
+The public API separates compilation from execution:
 
-It distinguishes between four major categories of errors:
+| Function | Purpose |
+|---|---|
+| `compile` | Compile and validate source code |
+| `compile_with_diagnostics` | Compile with structured error information |
+| `run` | Compile and execute a program |
 
-- **Lexical errors:** Problems with individual characters, strings, or comments.
-- **Syntax errors:** Incorrectly structured Sema instructions.
-- **Semantic errors:** Violations of language rules, such as undefined variables or invalid function usage.
-- **Runtime errors:** Problems encountered while a program is executing.
+This gives application developers control over how they integrate Sema into their own systems.
 
-Runtime diagnostics include source locations, making it easier to identify where a problem occurred.
-
-Semantic analysis also supports multiple errors being reported together instead of stopping at the first issue.
-
-## Execution Safety
-
-RCompiler includes execution safeguards to prevent programs from consuming excessive resources.
-
-These currently include:
-
-- A maximum execution-step limit.
-- A maximum function-call depth.
-
-These protections help prevent infinite loops and excessive recursion from running indefinitely.
+---
 
 ## Project Structure
 
-The project is organized into separate modules:
+RCompiler is organized into separate Rust modules.
 
 | File | Responsibility |
 |---|---|
+| `src/lib.rs` | Public compiler and execution API |
+| `src/main.rs` | Executable entry point |
 | `src/lexer.rs` | Tokenizes Sema source code |
-| `src/parser.rs` | Parses tokens into program statements |
+| `src/parser.rs` | Parses tokens into statements and expressions |
 | `src/semantic.rs` | Performs semantic validation |
 | `src/evaluator.rs` | Executes programs and produces events |
-| `src/lib.rs` | Exposes the public RCompiler API |
-| `src/main.rs` | Provides the executable entry point |
-| `tests/` | Contains regression and pipeline tests |
-| `SEMA_SPEC.md` | Defines the Sema 1.0 language specification |
+| `src/diagnostics.rs` | Provides shared diagnostic structures and formatting |
+| `tests/` | Contains automated regression and integration tests |
+| `SEMA_SPEC.md` | Sema language specification |
+| `LANGUAGE.md` | Language documentation |
+
+---
 
 ## Running the Project
 
 RCompiler is developed in Rust and uses Cargo.
 
-Run the project:
+Make sure Rust and Cargo are installed.
+
+### Run the executable
 
 ```powershell
 cargo run
 ```
 
-Run all tests:
+### Run all tests
 
 ```powershell
 cargo test
 ```
 
+### Format the project
+
+```powershell
+cargo fmt --all
+```
+
+### Run Clippy
+
+```powershell
+cargo clippy --all-targets --all-features -- -D warnings
+```
+
+---
+
 ## Testing and Reliability
 
-The project includes automated tests covering:
+RCompiler includes automated tests covering the language-processing pipeline and execution behavior.
 
-- Lexer behavior and invalid input.
+The test suite covers:
+
+- Lexical analysis and invalid input.
 - Parser syntax and malformed statements.
 - Semantic validation and error reporting.
-- Runtime execution and error locations.
+- Source-location preservation.
+- Runtime errors.
 - Function and loop execution safety.
 - Compilation pipeline behavior.
-- Public API execution.
+- Structured compiler diagnostics.
+- Public API compilation and execution.
 
-The test suite helps protect existing language behavior as new features are introduced.
+The tests help protect existing language behavior as new features are introduced.
+
+---
 
 ## Development Status
 
 **RCompiler has an established Sema 1.0 language foundation.**
 
-The lexer, parser, semantic analyzer, evaluator, source-aware diagnostics, execution events, and public Rust API are implemented.
+The project currently includes:
 
-Development is continuing toward a more complete language ecosystem and integration with interactive educational games.
+- A Rust-based lexer.
+- A structured parser.
+- A semantic analyzer.
+- An evaluator.
+- Variables, constants, arrays, functions, and expressions.
+- Conditional statements and loops.
+- Movement instructions.
+- Source-aware diagnostics.
+- Structured execution events.
+- Execution safety limits.
+- A public Rust API.
+- Automated regression and integration tests.
+
+Development continues toward a more complete language ecosystem and integration with interactive educational games.
+
+---
 
 ## Long-Term Goals
 
@@ -414,9 +660,12 @@ The broader Sema project aims to:
 1. Build an engaging visual programming-learning environment.
 2. Connect programming instructions with visible character and object behavior.
 3. Make programming errors easier to understand through interactive feedback.
-4. Support different types of educational games and simulations.
-5. Expand the language carefully while maintaining consistency.
-6. Make Sema accessible to beginners while allowing learners to progress toward more advanced concepts.
+4. Support different educational games and simulations.
+5. Expand the language while maintaining consistency and reliability.
+6. Make programming accessible to beginners while allowing learners to progress toward more advanced concepts.
+7. Provide a reusable language engine for developers building educational experiences.
+
+---
 
 ## Philosophy
 

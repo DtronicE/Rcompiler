@@ -165,6 +165,8 @@ impl std::fmt::Display for ParserError {
     }
 }
 
+impl std::error::Error for ParserError {}
+
 pub struct Parser<'a> {
     tokens: &'a [SpannedToken],
     position: usize,
@@ -243,19 +245,17 @@ impl<'a> Parser<'a> {
         message: &str,
         suggestion: &str,
         location: &SourceLocation,
-    ) -> String {
-        let error = ParserError {
+    ) -> ParserError {
+        ParserError {
             code: code.to_string(),
             category: "SYNTAX".to_string(),
             message: message.to_string(),
             suggestion: suggestion.to_string(),
             location: location.clone(),
-        };
-
-        error.to_string()
+        }
     }
 
-    fn expect(&mut self, expected: Token) -> Result<(), String> {
+    fn expect(&mut self, expected: Token) -> Result<(), ParserError> {
         if self.check(&expected) {
             self.advance();
             return Ok(());
@@ -291,11 +291,17 @@ impl<'a> Parser<'a> {
         }
     }
 
+    /// Preserves the original String-based parser API.
     pub fn parse(&mut self) -> Result<Vec<Statement>, String> {
+        self.parse_diagnostics().map_err(|error| error.to_string())
+    }
+
+    /// Parses source tokens and returns structured syntax errors.
+    pub fn parse_diagnostics(&mut self) -> Result<Vec<Statement>, ParserError> {
         self.parse_block(false)
     }
 
-    fn parse_block(&mut self, stop_at_end: bool) -> Result<Vec<Statement>, String> {
+    fn parse_block(&mut self, stop_at_end: bool) -> Result<Vec<Statement>, ParserError> {
         let mut statements = Vec::new();
 
         while !self.check(&Token::Eof) {
@@ -310,7 +316,7 @@ impl<'a> Parser<'a> {
         Ok(statements)
     }
 
-    fn parse_statement(&mut self) -> Result<Statement, String> {
+    fn parse_statement(&mut self) -> Result<Statement, ParserError> {
         let location = self.current().location.clone();
 
         let statement = match &self.current().token {
@@ -343,7 +349,7 @@ impl<'a> Parser<'a> {
         })
     }
 
-    fn parse_set(&mut self) -> Result<Statement, String> {
+    fn parse_set(&mut self) -> Result<Statement, ParserError> {
         self.expect(Token::Set)?;
         self.expect(Token::LeftParen)?;
 
@@ -388,7 +394,7 @@ impl<'a> Parser<'a> {
         Ok(Statement::Set { name, value })
     }
 
-    fn parse_const(&mut self) -> Result<Statement, String> {
+    fn parse_const(&mut self) -> Result<Statement, ParserError> {
         self.expect(Token::Const)?;
         self.expect(Token::LeftParen)?;
 
@@ -432,7 +438,7 @@ impl<'a> Parser<'a> {
         Ok(Statement::Const { name, value })
     }
 
-    fn parse_show(&mut self) -> Result<Statement, String> {
+    fn parse_show(&mut self) -> Result<Statement, ParserError> {
         self.expect(Token::Show)?;
         self.expect(Token::LeftParen)?;
 
@@ -443,7 +449,7 @@ impl<'a> Parser<'a> {
         Ok(Statement::Show(expression))
     }
 
-    fn parse_move(&mut self) -> Result<Statement, String> {
+    fn parse_move(&mut self) -> Result<Statement, ParserError> {
         self.expect(Token::Move)?;
         self.expect(Token::LeftParen)?;
 
@@ -461,7 +467,7 @@ impl<'a> Parser<'a> {
         })
     }
 
-    fn parse_if(&mut self) -> Result<Statement, String> {
+    fn parse_if(&mut self) -> Result<Statement, ParserError> {
         self.expect(Token::If)?;
         self.expect(Token::LeftParen)?;
 
@@ -487,7 +493,7 @@ impl<'a> Parser<'a> {
         })
     }
 
-    fn parse_repeat(&mut self) -> Result<Statement, String> {
+    fn parse_repeat(&mut self) -> Result<Statement, ParserError> {
         self.expect(Token::Repeat)?;
         self.expect(Token::LeftParen)?;
 
@@ -502,7 +508,7 @@ impl<'a> Parser<'a> {
         Ok(Statement::Repeat { count, body })
     }
 
-    fn parse_while(&mut self) -> Result<Statement, String> {
+    fn parse_while(&mut self) -> Result<Statement, ParserError> {
         self.expect(Token::While)?;
         self.expect(Token::LeftParen)?;
 
@@ -517,7 +523,7 @@ impl<'a> Parser<'a> {
         Ok(Statement::While { condition, body })
     }
 
-    fn parse_function_definition(&mut self) -> Result<Statement, String> {
+    fn parse_function_definition(&mut self) -> Result<Statement, ParserError> {
         self.expect(Token::Define)?;
         self.expect(Token::LeftParen)?;
 
@@ -588,7 +594,7 @@ impl<'a> Parser<'a> {
         })
     }
 
-    fn parse_function_call(&mut self) -> Result<Statement, String> {
+    fn parse_function_call(&mut self) -> Result<Statement, ParserError> {
         let name = match self.advance().token {
             Token::Identifier(name) => name,
             _ => unreachable!(),
@@ -615,7 +621,7 @@ impl<'a> Parser<'a> {
         Ok(Statement::FunctionCall { name, arguments })
     }
 
-    fn parse_return(&mut self) -> Result<Statement, String> {
+    fn parse_return(&mut self) -> Result<Statement, ParserError> {
         self.expect(Token::Return)?;
         self.expect(Token::LeftParen)?;
 
@@ -626,11 +632,11 @@ impl<'a> Parser<'a> {
         Ok(Statement::Return(expression))
     }
 
-    fn parse_expression(&mut self) -> Result<Expr, String> {
+    fn parse_expression(&mut self) -> Result<Expr, ParserError> {
         self.parse_or()
     }
 
-    fn parse_or(&mut self) -> Result<Expr, String> {
+    fn parse_or(&mut self) -> Result<Expr, ParserError> {
         let mut expression = self.parse_and()?;
 
         while self.check(&Token::Or) {
@@ -648,7 +654,7 @@ impl<'a> Parser<'a> {
         Ok(expression)
     }
 
-    fn parse_and(&mut self) -> Result<Expr, String> {
+    fn parse_and(&mut self) -> Result<Expr, ParserError> {
         let mut expression = self.parse_comparison()?;
 
         while self.check(&Token::And) {
@@ -666,7 +672,7 @@ impl<'a> Parser<'a> {
         Ok(expression)
     }
 
-    fn parse_comparison(&mut self) -> Result<Expr, String> {
+    fn parse_comparison(&mut self) -> Result<Expr, ParserError> {
         let mut expression = self.parse_addition()?;
 
         loop {
@@ -694,7 +700,7 @@ impl<'a> Parser<'a> {
         Ok(expression)
     }
 
-    fn parse_addition(&mut self) -> Result<Expr, String> {
+    fn parse_addition(&mut self) -> Result<Expr, ParserError> {
         let mut expression = self.parse_multiplication()?;
 
         loop {
@@ -718,7 +724,7 @@ impl<'a> Parser<'a> {
         Ok(expression)
     }
 
-    fn parse_multiplication(&mut self) -> Result<Expr, String> {
+    fn parse_multiplication(&mut self) -> Result<Expr, ParserError> {
         let mut expression = self.parse_unary()?;
 
         loop {
@@ -747,7 +753,7 @@ impl<'a> Parser<'a> {
         Ok(expression)
     }
 
-    fn parse_unary(&mut self) -> Result<Expr, String> {
+    fn parse_unary(&mut self) -> Result<Expr, ParserError> {
         if self.check(&Token::Not) {
             self.advance();
 
@@ -757,7 +763,7 @@ impl<'a> Parser<'a> {
         self.parse_primary()
     }
 
-    fn parse_primary(&mut self) -> Result<Expr, String> {
+    fn parse_primary(&mut self) -> Result<Expr, ParserError> {
         let spanned = self.advance();
         let location = spanned.location;
 
@@ -854,4 +860,12 @@ impl<'a> Parser<'a> {
 
         Ok(self.located(expression, location))
     }
+}
+
+/// Structured parser entry point.
+///
+/// Returns a ParserError directly instead of formatting it into a String.
+pub fn parse_with_diagnostics(tokens: &[SpannedToken]) -> Result<Vec<Statement>, ParserError> {
+    let mut parser = Parser::new(tokens);
+    parser.parse_diagnostics()
 }

@@ -1,11 +1,14 @@
 mod diagnostics;
 mod evaluator;
 mod lexer;
+
+#[allow(dead_code)]
 mod parser;
+
 mod semantic;
 
 use evaluator::{GameAction, evaluate};
-use parser::Parser;
+use parser::parse_with_diagnostics;
 use semantic::analyze;
 
 fn print_action(action: &GameAction, index: usize) {
@@ -17,69 +20,48 @@ fn print_action(action: &GameAction, index: usize) {
     print!("{:03} | ", index);
 
     match action {
-        GameAction::Located { .. } => {
-            print!("NESTED LOCATION EVENT");
-        }
-
+        GameAction::Located { .. } => print!("NESTED LOCATION EVENT"),
         GameAction::VariableCreated { name, value } => {
             print!("VARIABLE CREATED | {} = {:?}", name, value);
         }
-
         GameAction::VariableUpdated { name, value } => {
             print!("VARIABLE UPDATED | {} = {:?}", name, value);
         }
-
-        GameAction::Show { value } => {
-            print!("SHOW | {:?}", value);
-        }
-
+        GameAction::Show { value } => print!("SHOW | {:?}", value),
         GameAction::ConditionEvaluated { result } => {
             print!("CONDITION EVALUATED | {}", result);
         }
-
         GameAction::Move {
             direction,
             distance,
         } => {
             print!("PLAYER MOVES | {:?} by {}", direction, distance);
         }
-
         GameAction::LoopStarted { count } => {
             print!("LOOP STARTED | {} repetitions", count);
         }
-
         GameAction::LoopIteration { iteration, total } => {
             print!("LOOP ITERATION | {} of {}", iteration, total);
         }
-
         GameAction::LoopEnded { completed } => {
             print!("LOOP ENDED | completed: {}", completed);
         }
-
-        GameAction::WhileStarted => {
-            print!("WHILE LOOP STARTED");
-        }
-
+        GameAction::WhileStarted => print!("WHILE LOOP STARTED"),
         GameAction::WhileIteration { iteration } => {
             print!("WHILE ITERATION | {}", iteration);
         }
-
         GameAction::WhileEnded { completed } => {
             print!("WHILE LOOP ENDED | completed: {}", completed);
         }
-
         GameAction::FunctionDefined { name } => {
             print!("FUNCTION DEFINED | {}", name);
         }
-
         GameAction::FunctionCalled { name } => {
             print!("FUNCTION CALLED | {}", name);
         }
-
         GameAction::FunctionReturned { name, value } => {
             print!("FUNCTION RETURNED | {} = {:?}", name, value);
         }
-
         GameAction::FunctionEnded { name } => {
             print!("FUNCTION ENDED | {}", name);
         }
@@ -146,9 +128,7 @@ fn main() {
         }
     };
 
-    let mut parser = Parser::new(&tokens);
-
-    let statements = match parser.parse() {
+    let statements = match parse_with_diagnostics(&tokens) {
         Ok(statements) => statements,
         Err(error) => {
             println!("\n========== PARSER ERROR ==========");
@@ -164,7 +144,6 @@ fn main() {
             println!("Semantic analysis successful!");
             println!("No semantic errors found.");
         }
-
         Err(errors) => {
             println!("Semantic analysis failed!");
             println!("Found {} semantic error(s):\n", errors.len());
@@ -205,7 +184,6 @@ fn main() {
             println!("\n========== EXECUTION COMPLETED ==========");
             println!("Total events: {}", actions.len());
         }
-
         Err(error) => {
             println!("\n========== EXECUTION ERROR ==========");
             println!("{}", error);
