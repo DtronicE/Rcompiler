@@ -1,4 +1,5 @@
 
+
 # Sema — A Language for Learning Through Play
 
 **Sema** is a beginner-friendly programming language designed to make learning programming simple, intuitive, and enjoyable.
@@ -11,9 +12,9 @@ Sema is being developed with a long-term vision of powering interactive educatio
 
 ## About RCompiler
 
-**RCompiler** is the compiler and interpreter engine for the Sema programming language.
+**RCompiler** is the compiler and execution engine for the Sema programming language.
 
-Built with **Rust**, RCompiler processes Sema source code, checks its correctness, and executes valid programs.
+Built with **Rust**, RCompiler processes Sema source code, checks its correctness, and evaluates valid programs.
 
 Its architecture separates language processing from visual presentation. This allows different games, simulations, and educational applications to use the same language engine without depending on a particular graphics framework.
 
@@ -26,13 +27,12 @@ Sema aims to make programming concepts visible, understandable, and interactive.
 For example, a learner can write:
 
 ```sema
-set(score, 100)
+set score to 100
+show(score)
 
-if (score > 50)
+if score > 50 {
     show("Great job!")
-else
-    show("Keep trying!")
-end
+}
 
 move(right, 3)
 ```
@@ -69,12 +69,12 @@ Its main design principles are:
 - Fundamental programming concepts without unnecessary complexity.
 - A foundation that can support more advanced programming features over time.
 
-Sema uses commands with parentheses and comma-separated arguments.
+Sema uses instruction-oriented syntax.
 
 For example:
 
 ```sema
-set(name, "Sema")
+set name to "Sema"
 show(name)
 move(right, 3)
 ```
@@ -92,10 +92,10 @@ Variables can be created and updated using `set`.
 Constants are declared using `const`.
 
 ```sema
-set(score, 100)
-set(player_name, "Alex")
+set score to 100
+set player_name to "Alex"
 
-const(MAX_SCORE, 500)
+const MAX_SCORE = 500
 
 show(score)
 show(MAX_SCORE)
@@ -115,19 +115,19 @@ Sema currently supports:
 Examples:
 
 ```sema
-set(score, 100)
-set(player_name, "Alex")
-set(has_key, true)
-set(inventory, ["key", "map"])
+set score to 100
+set player_name to "Alex"
+set has_key to true
+set inventory to ["key", "map"]
 ```
 
 ### 3. Arithmetic Operations
 
 ```sema
-set(total, 10 + 20)
-set(difference, 30 - 10)
-set(product, 5 * 4)
-set(quotient, 20 / 2)
+set total to 10 + 20
+set difference to 30 - 10
+set product to 5 * 4
+set quotient to 20 / 2
 ```
 
 Supported arithmetic operators include:
@@ -157,12 +157,12 @@ Logical operators:
 Example:
 
 ```sema
-set(score, 100)
-set(has_key, true)
+set score to 100
+set has_key to true
 
-if (score >= 50 and has_key)
+if score >= 50 and has_key {
     show("You can continue!")
-end
+}
 ```
 
 ### 5. Conditional Statements
@@ -170,13 +170,13 @@ end
 Use `if` and `else` to control program flow.
 
 ```sema
-set(score, 75)
+set score to 75
 
-if (score > 50)
+if score > 50 {
     show("You passed!")
-else
+} else {
     show("Try again!")
-end
+}
 ```
 
 ### 6. Loops
@@ -186,9 +186,9 @@ end
 Execute a block a specified number of times.
 
 ```sema
-repeat(4)
+repeat 4 {
     move(right, 1)
-end
+}
 ```
 
 **While loops**
@@ -196,11 +196,11 @@ end
 Continue executing while a condition remains true.
 
 ```sema
-set(count, 0)
+set count to 0
 
-while (count < 5)
-    set(count, count + 1)
-end
+while count < 5 {
+    set count to count + 1
+}
 ```
 
 Execution safeguards help prevent loops from running indefinitely.
@@ -223,9 +223,9 @@ The evaluator represents movement through structured execution events. A game en
 Functions allow reusable instructions to be defined and called.
 
 ```sema
-define(greet, player_name)
+function greet(player_name) {
     show(player_name)
-end
+}
 
 greet("Welcome to Sema!")
 ```
@@ -233,11 +233,11 @@ greet("Welcome to Sema!")
 Functions support parameters and return values.
 
 ```sema
-define(add_numbers, a, b)
-    return(a + b)
-end
+function add_numbers(a, b) {
+    return a + b
+}
 
-set(result, add_numbers(10, 20))
+set result to add_numbers(10, 20)
 show(result)
 ```
 
@@ -246,17 +246,16 @@ show(result)
 Arrays store collections of values.
 
 ```sema
-set(scores, [10, 20, 30])
+set scores to [10, 20, 30]
 
 push(scores, 40)
-
 remove(scores, 1)
 
 show(scores)
 show(length(scores))
 ```
 
-Nested arrays and indexed access are also supported.
+Indexed access is also supported.
 
 ### 10. Comments
 
@@ -273,7 +272,7 @@ show("Hello!")
 /c
 This is a
 multiline comment.
-c/
+/c
 ```
 
 ---
@@ -337,16 +336,16 @@ Semantic analysis can accumulate multiple errors instead of stopping at the firs
 
 ### 4. Evaluation
 
-The evaluator executes semantically valid programs.
+The evaluator processes semantically valid programs and produces structured `GameAction` events.
 
-It produces structured `GameAction` events representing operations such as:
+These events represent operations such as:
 
 - Variable creation and updates.
 - Display output.
 - Condition evaluation.
 - Character movement.
 - Loop execution.
-- Function definition and calls.
+- Function definitions and calls.
 - Function returns.
 
 ### 5. Game Integration
@@ -374,24 +373,51 @@ It distinguishes between four major error categories:
 
 Compiler diagnostics can include:
 
-- Error codes.
+- Stable diagnostic codes.
 - Error categories.
-- Error messages.
-- Suggestions for correction.
-- Source locations containing line and column information where available.
+- Severity levels.
+- Descriptive error messages.
+- Suggestions for correction where available.
+- Source locations containing line and column information.
+- Source-line excerpts where available.
+- Caret indicators pointing to the reported error location.
 
-Example diagnostic format:
+Example diagnostic:
 
 ```text
 SEM001 | SEMANTIC
  --> Line 3, Column 10
  error: Undefined variable 'score'
+  |
+3 | show(score)
+  |      ^
  help: Declare the variable before using it.
 ```
 
-The exact message and suggestion depend on the error.
+The exact message, formatting, source excerpt, and suggestion depend on the diagnostic and available source information.
 
-Runtime errors also preserve source locations where available, helping applications identify where execution failed.
+### Semantic Error Codes
+
+RCompiler currently defines the following semantic error codes:
+
+| Code | Description |
+|---|---|
+| SEM001 | Undefined variable |
+| SEM002 | Duplicate constant |
+| SEM003 | Constant name conflict |
+| SEM004 | Constant modification |
+| SEM005 | Undefined function |
+| SEM006 | Duplicate function |
+| SEM007 | Wrong function argument count |
+| SEM008 | Return outside function |
+| SEM009 | Invalid built-in usage |
+| SEM010 | Constant declaration inside a function |
+
+Semantic analysis can report multiple errors in one analysis pass.
+
+Runtime errors use the code `RUN001`.
+
+Runtime errors preserve source locations where available, including operations executed inside functions and loops.
 
 ---
 
@@ -403,8 +429,12 @@ Current protections include:
 
 - A maximum execution-step limit.
 - A maximum function-call depth.
+- Division-by-zero detection.
+- Array bounds validation.
+- Validation of array operations.
+- Runtime error reporting with source locations.
 
-These safeguards help prevent infinite loops and excessive recursion from running indefinitely.
+These safeguards help prevent infinite loops, excessive recursion, and invalid operations from proceeding unchecked.
 
 ---
 
@@ -435,7 +465,7 @@ Compiles and validates Sema source code without executing it.
 
 It returns:
 
-- `Ok(program)` when compilation succeeds.
+- `Ok(statements)` when compilation succeeds.
 - `CompileError::Lexical` for lexical errors.
 - `CompileError::Syntax` for syntax errors.
 - `CompileError::Semantic` for semantic errors.
@@ -447,14 +477,14 @@ use rcompiler::compile;
 
 fn main() {
     let source = r#"
-        set(score, 100)
+        set score to 100
         show(score)
     "#;
 
     match compile(source) {
-        Ok(program) => {
+        Ok(statements) => {
             println!("Compilation successful!");
-            println!("{:#?}", program);
+            println!("{:#?}", statements);
         }
         Err(error) => {
             eprintln!("{}", error);
@@ -465,7 +495,7 @@ fn main() {
 
 ### 2. `compile_with_diagnostics(source)`
 
-Provides the same compilation pipeline as `compile`, but preserves structured error information.
+Provides the compilation pipeline while preserving structured diagnostic information.
 
 It returns:
 
@@ -473,15 +503,12 @@ It returns:
 - `CompileDiagnosticError::Syntax`
 - `CompileDiagnosticError::Semantic`
 
-These errors provide access to structured diagnostic information, including error codes, categories, messages, suggestions, and source locations where available.
+These errors provide access to structured diagnostic information, including error codes, categories, severity, messages, suggestions, and source locations.
 
 Example:
 
 ```rust
-use rcompiler::{
-    compile_with_diagnostics,
-    CompileDiagnosticError,
-};
+use rcompiler::{compile_with_diagnostics, CompileDiagnosticError};
 
 fn main() {
     let source = r#"
@@ -489,9 +516,9 @@ fn main() {
     "#;
 
     match compile_with_diagnostics(source) {
-        Ok(program) => {
+        Ok(statements) => {
             println!("Compilation successful!");
-            println!("{:#?}", program);
+            println!("{:#?}", statements);
         }
 
         Err(CompileDiagnosticError::Lexical(error)) => {
@@ -517,6 +544,8 @@ Use this function when an application needs to inspect or handle individual comp
 
 Compiles and executes a Sema program, returning structured execution events.
 
+It accepts Sema source code directly, performs compilation internally, and then evaluates the resulting statements.
+
 Example:
 
 ```rust
@@ -524,7 +553,7 @@ use rcompiler::run;
 
 fn main() {
     let source = r#"
-        set(score, 100)
+        set score to 100
         show(score)
         move(right, 3)
     "#;
@@ -551,9 +580,9 @@ The public API separates compilation from execution:
 
 | Function | Purpose |
 |---|---|
-| `compile` | Compile and validate source code |
-| `compile_with_diagnostics` | Compile with structured error information |
-| `run` | Compile and execute a program |
+| `compile` | Compile and validate source code using the original error API |
+| `compile_with_diagnostics` | Compile with structured diagnostic information |
+| `run` | Compile and execute source code |
 
 This gives application developers control over how they integrate Sema into their own systems.
 
@@ -570,7 +599,7 @@ RCompiler is organized into separate Rust modules.
 | `src/lexer.rs` | Tokenizes Sema source code |
 | `src/parser.rs` | Parses tokens into statements and expressions |
 | `src/semantic.rs` | Performs semantic validation |
-| `src/evaluator.rs` | Executes programs and produces events |
+| `src/evaluator.rs` | Evaluates programs and produces game actions |
 | `src/diagnostics.rs` | Provides shared diagnostic structures and formatting |
 | `tests/` | Contains automated regression and integration tests |
 | `SEMA_SPEC.md` | Sema language specification |
@@ -583,6 +612,12 @@ RCompiler is organized into separate Rust modules.
 RCompiler is developed in Rust and uses Cargo.
 
 Make sure Rust and Cargo are installed.
+
+### Build the project
+
+```powershell
+cargo build
+```
 
 ### Run the executable
 
@@ -632,7 +667,7 @@ The tests help protect existing language behavior as new features are introduced
 
 ## Development Status
 
-**RCompiler has an established Sema 1.0 language foundation.**
+**RCompiler has an established Sema language foundation and an actively evolving implementation.**
 
 The project currently includes:
 
@@ -648,6 +683,8 @@ The project currently includes:
 - Execution safety limits.
 - A public Rust API.
 - Automated regression and integration tests.
+
+Diagnostic reporting includes structured error information, source excerpts, and caret indicators where source information is available.
 
 Development continues toward a more complete language ecosystem and integration with interactive educational games.
 

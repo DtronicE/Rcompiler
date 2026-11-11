@@ -454,21 +454,60 @@ A game engine can consume these events to:
 
 The execution-event interface separates language execution from graphical presentation.
 
-## 19. Error Handling
+## 19. Error Handling and Diagnostics
 
 Sema programs can encounter errors during lexical analysis, parsing, semantic analysis and runtime execution.
 
-### 19.1 Lexer errors
+RCompiler distinguishes between four major error categories:
 
-Lexer errors occur when source code contains invalid lexical structures, such as invalid characters or unterminated multiline comments.
+| Category | Description |
+|---|---|
+| Lexical | Invalid characters, strings or comments |
+| Syntax | Incorrectly structured instructions |
+| Semantic | Violations of language rules |
+| Runtime | Problems encountered during execution |
 
-### 19.2 Parser errors
+### 19.1 Structured Diagnostics
+
+RCompiler provides structured compiler diagnostics through its public Rust API.
+
+Compiler diagnostics can contain:
+
+- A stable diagnostic code.
+- An error category.
+- A severity level.
+- An explanatory message.
+- A suggested correction where available.
+- A source location containing line and column information.
+- The relevant source-line excerpt where available.
+
+When a source excerpt is available, the diagnostic formatter can display the relevant line and a caret (`^`) indicating the reported column.
+
+Example diagnostic presentation:
+
+```text
+SEM001 | SEMANTIC
+ --> Line 3, Column 10
+ error: Undefined variable 'score'
+  |
+3 | show(score)
+  |      ^
+ help: Declare the variable before using it.
+```
+
+The exact formatting, source excerpt and suggestion depend on the diagnostic and available source information.
+
+### 19.2 Lexer Errors
+
+Lexer errors occur when source code contains invalid lexical structures, such as invalid characters, unterminated strings or unterminated multiline comments.
+
+### 19.3 Parser Errors
 
 Parser errors occur when source code does not follow the language grammar.
 
-Examples include incomplete statements and invalid syntax.
+Examples include incomplete statements, unexpected tokens and invalid syntax.
 
-### 19.3 Semantic errors
+### 19.4 Semantic Errors
 
 Semantic errors occur when a program violates language rules.
 
@@ -487,11 +526,9 @@ RCompiler uses the following semantic error codes:
 | SEM009 | Invalid built-in usage |
 | SEM010 | Constant declaration inside a function |
 
-Semantic analysis can report multiple errors in one analysis pass.
+Semantic analysis can accumulate multiple errors in one analysis pass instead of stopping at the first semantic error.
 
-Diagnostics include descriptions, source locations and suggestions where available.
-
-### 19.4 Runtime errors
+### 19.5 Runtime Errors
 
 Runtime errors use the code `RUN001`.
 
@@ -502,6 +539,8 @@ Examples include:
 - Invalid array removal.
 
 Runtime diagnostics include the error code, source location where available, and a description of the problem.
+
+Runtime errors can preserve the original source location of an operation, including operations executed inside functions and loops.
 
 ## 20. Execution Architecture
 
