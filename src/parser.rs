@@ -121,23 +121,25 @@ pub enum Statement {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct ParserError {
-    pub code: String,
-    pub category: String,
-    pub message: String,
-    pub suggestion: String,
-    pub location: SourceLocation,
+    pub code: Box<str>,
+    pub category: Box<str>,
+    pub message: Box<str>,
+    pub suggestion: Box<str>,
+    pub location: Box<SourceLocation>,
+    pub source_line: Box<str>,
 }
 
 impl ParserError {
     pub fn diagnostic(&self) -> Diagnostic {
-        Diagnostic {
-            code: self.code.clone(),
-            category: self.category.clone(),
-            severity: DiagnosticSeverity::Error,
-            message: self.message.clone(),
-            suggestion: self.suggestion.clone(),
-            location: Some(self.location.clone()),
-        }
+        Diagnostic::new(
+            self.code.to_string(),
+            self.category.to_string(),
+            DiagnosticSeverity::Error,
+            self.message.to_string(),
+            self.suggestion.to_string(),
+            Some((*self.location).clone()),
+        )
+        .with_source_line(self.source_line.to_string())
     }
 }
 
@@ -149,19 +151,7 @@ impl From<&ParserError> for Diagnostic {
 
 impl std::fmt::Display for ParserError {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        writeln!(formatter, "{} | {}", self.code, self.category)?;
-        writeln!(
-            formatter,
-            " --> line {}, column {}",
-            self.location.line, self.location.column
-        )?;
-        writeln!(formatter, " error: {}", self.message)?;
-
-        if !self.suggestion.is_empty() {
-            write!(formatter, " help: {}", self.suggestion)?;
-        }
-
-        Ok(())
+        write!(formatter, "{}", self.diagnostic())
     }
 }
 
@@ -246,12 +236,20 @@ impl<'a> Parser<'a> {
         suggestion: &str,
         location: &SourceLocation,
     ) -> ParserError {
+        let source_line = self
+            .tokens
+            .iter()
+            .find(|token| &token.location == location)
+            .map(|token| token.source_line.clone().into_boxed_str())
+            .unwrap_or_default();
+
         ParserError {
-            code: code.to_string(),
-            category: "SYNTAX".to_string(),
-            message: message.to_string(),
-            suggestion: suggestion.to_string(),
-            location: location.clone(),
+            code: code.into(),
+            category: "SYNTAX".into(),
+            message: message.into(),
+            suggestion: suggestion.into(),
+            location: Box::new(location.clone()),
+            source_line,
         }
     }
 
@@ -769,11 +767,8 @@ impl<'a> Parser<'a> {
 
         let expression = match spanned.token {
             Token::Number(number) => Expr::Number(number),
-
             Token::String(string) => Expr::String(string),
-
             Token::True => Expr::Boolean(true),
-
             Token::False => Expr::Boolean(false),
 
             Token::Identifier(name) => {

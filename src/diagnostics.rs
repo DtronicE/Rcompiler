@@ -19,6 +19,33 @@ pub struct Diagnostic {
     pub message: String,
     pub suggestion: String,
     pub location: Option<SourceLocation>,
+    pub source_line: Option<String>,
+}
+
+impl Diagnostic {
+    pub fn new(
+        code: impl Into<String>,
+        category: impl Into<String>,
+        severity: DiagnosticSeverity,
+        message: impl Into<String>,
+        suggestion: impl Into<String>,
+        location: Option<SourceLocation>,
+    ) -> Self {
+        Self {
+            code: code.into(),
+            category: category.into(),
+            severity,
+            message: message.into(),
+            suggestion: suggestion.into(),
+            location,
+            source_line: None,
+        }
+    }
+
+    pub fn with_source_line(mut self, source_line: impl Into<String>) -> Self {
+        self.source_line = Some(source_line.into());
+        self
+    }
 }
 
 impl fmt::Display for Diagnostic {
@@ -29,16 +56,30 @@ impl fmt::Display for Diagnostic {
             Some(location) => {
                 writeln!(
                     formatter,
-                    " --> Line {}, Column {}",
+                    " --> line {}, column {}",
                     location.line, location.column
                 )?;
+
+                if let Some(source_line) = &self.source_line {
+                    writeln!(formatter, "  |")?;
+                    writeln!(formatter, "{:>2} | {}", location.line, source_line)?;
+                    writeln!(
+                        formatter,
+                        "  | {}^",
+                        " ".repeat(location.column.saturating_sub(1))
+                    )?;
+                }
             }
             None => {
-                writeln!(formatter, " --> Source location unavailable")?;
+                writeln!(formatter, " --> source location unavailable")?;
             }
         }
 
-        writeln!(formatter, " error: {}", self.message)?;
+        let severity = match &self.severity {
+            DiagnosticSeverity::Error => "error",
+        };
+
+        writeln!(formatter, " {}: {}", severity, self.message)?;
 
         if !self.suggestion.is_empty() {
             write!(formatter, " help: {}", self.suggestion)?;

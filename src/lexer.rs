@@ -6,6 +6,7 @@ use std::fmt;
 pub struct SpannedToken {
     pub token: Token,
     pub location: SourceLocation,
+    pub source_line: String,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -34,23 +35,25 @@ impl LexicalErrorKind {
 #[derive(Debug, Clone, PartialEq)]
 pub struct LexicalError {
     pub kind: LexicalErrorKind,
-    pub code: String,
-    pub category: String,
-    pub message: String,
-    pub suggestion: String,
-    pub location: SourceLocation,
+    pub code: Box<str>,
+    pub category: Box<str>,
+    pub message: Box<str>,
+    pub suggestion: Box<str>,
+    pub location: Box<SourceLocation>,
+    pub source_line: Box<str>,
 }
 
 impl fmt::Display for LexicalError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let diagnostic = Diagnostic {
-            code: self.code.clone(),
-            category: self.category.clone(),
-            severity: DiagnosticSeverity::Error,
-            message: self.message.clone(),
-            suggestion: self.suggestion.clone(),
-            location: Some(self.location.clone()),
-        };
+        let diagnostic = Diagnostic::new(
+            self.code.to_string(),
+            self.category.to_string(),
+            DiagnosticSeverity::Error,
+            self.message.to_string(),
+            self.suggestion.to_string(),
+            Some((*self.location).clone()),
+        )
+        .with_source_line(self.source_line.to_string());
 
         write!(formatter, "{}", diagnostic)
     }
@@ -101,6 +104,7 @@ pub enum Token {
 
 struct Lexer {
     chars: Vec<char>,
+    source_lines: Vec<String>,
     position: usize,
     line: usize,
     column: usize,
@@ -110,6 +114,7 @@ impl Lexer {
     fn new(source: &str) -> Self {
         Self {
             chars: source.chars().collect(),
+            source_lines: source.lines().map(str::to_string).collect(),
             position: 0,
             line: 1,
             column: 1,
@@ -122,7 +127,6 @@ impl Lexer {
 
     fn advance(&mut self) -> Option<char> {
         let ch = self.current()?;
-
         self.position += 1;
 
         if ch == '\n' {
@@ -142,23 +146,40 @@ impl Lexer {
         }
     }
 
-    fn add_token(tokens: &mut Vec<SpannedToken>, token: Token, location: SourceLocation) {
-        tokens.push(SpannedToken { token, location });
+    fn source_line(&self, location: &SourceLocation) -> String {
+        self.source_lines
+            .get(location.line.saturating_sub(1))
+            .cloned()
+            .unwrap_or_default()
+    }
+
+    fn add_token(&self, tokens: &mut Vec<SpannedToken>, token: Token, location: SourceLocation) {
+        let source_line = self.source_line(&location);
+
+        tokens.push(SpannedToken {
+            token,
+            location,
+            source_line,
+        });
     }
 
     fn error(
+        &self,
         kind: LexicalErrorKind,
         message: String,
         suggestion: String,
         location: SourceLocation,
     ) -> LexicalError {
+        let source_line = self.source_line(&location);
+
         LexicalError {
-            code: kind.code().to_string(),
-            category: kind.category().to_string(),
+            code: kind.code().into(),
+            category: kind.category().into(),
             kind,
-            message,
-            suggestion,
-            location,
+            message: message.into_boxed_str(),
+            suggestion: suggestion.into_boxed_str(),
+            location: Box::new(location),
+            source_line: source_line.into_boxed_str(),
         }
     }
 
@@ -206,7 +227,7 @@ impl Lexer {
                             }
 
                             if !closed {
-                                return Err(Self::error(
+                                return Err(self.error(
                                     LexicalErrorKind::UnterminatedMultilineComment,
                                     "Unterminated multiline comment.".to_string(),
                                     "Close the comment using c/.".to_string(),
@@ -216,49 +237,49 @@ impl Lexer {
                         }
 
                         _ => {
-                            Self::add_token(&mut tokens, Token::Divide, location);
+                            self.add_token(&mut tokens, Token::Divide, location);
                         }
                     }
                 }
 
                 '(' => {
                     self.advance();
-                    Self::add_token(&mut tokens, Token::LeftParen, location);
+                    self.add_token(&mut tokens, Token::LeftParen, location);
                 }
 
                 ')' => {
                     self.advance();
-                    Self::add_token(&mut tokens, Token::RightParen, location);
+                    self.add_token(&mut tokens, Token::RightParen, location);
                 }
 
                 '[' => {
                     self.advance();
-                    Self::add_token(&mut tokens, Token::LeftBracket, location);
+                    self.add_token(&mut tokens, Token::LeftBracket, location);
                 }
 
                 ']' => {
                     self.advance();
-                    Self::add_token(&mut tokens, Token::RightBracket, location);
+                    self.add_token(&mut tokens, Token::RightBracket, location);
                 }
 
                 ',' => {
                     self.advance();
-                    Self::add_token(&mut tokens, Token::Comma, location);
+                    self.add_token(&mut tokens, Token::Comma, location);
                 }
 
                 '+' => {
                     self.advance();
-                    Self::add_token(&mut tokens, Token::Plus, location);
+                    self.add_token(&mut tokens, Token::Plus, location);
                 }
 
                 '-' => {
                     self.advance();
-                    Self::add_token(&mut tokens, Token::Minus, location);
+                    self.add_token(&mut tokens, Token::Minus, location);
                 }
 
                 '*' => {
                     self.advance();
-                    Self::add_token(&mut tokens, Token::Multiply, location);
+                    self.add_token(&mut tokens, Token::Multiply, location);
                 }
 
                 '=' => {
@@ -271,7 +292,7 @@ impl Lexer {
                         Token::Equal
                     };
 
-                    Self::add_token(&mut tokens, token, location);
+                    self.add_token(&mut tokens, token, location);
                 }
 
                 '!' => {
@@ -279,9 +300,9 @@ impl Lexer {
 
                     if self.current() == Some('=') {
                         self.advance();
-                        Self::add_token(&mut tokens, Token::NotEqual, location);
+                        self.add_token(&mut tokens, Token::NotEqual, location);
                     } else {
-                        return Err(Self::error(
+                        return Err(self.error(
                             LexicalErrorKind::UnexpectedCharacter,
                             "Unexpected character '!'. Only '!=' is supported.".to_string(),
                             "Use '!=' for a not-equal comparison.".to_string(),
@@ -300,7 +321,7 @@ impl Lexer {
                         Token::Less
                     };
 
-                    Self::add_token(&mut tokens, token, location);
+                    self.add_token(&mut tokens, token, location);
                 }
 
                 '>' => {
@@ -313,12 +334,12 @@ impl Lexer {
                         Token::Greater
                     };
 
-                    Self::add_token(&mut tokens, token, location);
+                    self.add_token(&mut tokens, token, location);
                 }
 
                 '.' => {
                     self.advance();
-                    Self::add_token(&mut tokens, Token::Dot, location);
+                    self.add_token(&mut tokens, Token::Dot, location);
                 }
 
                 '"' => {
@@ -339,7 +360,7 @@ impl Lexer {
                     }
 
                     if !closed {
-                        return Err(Self::error(
+                        return Err(self.error(
                             LexicalErrorKind::UnterminatedString,
                             "Unterminated string.".to_string(),
                             "Add a closing double quote (\") to finish the string.".to_string(),
@@ -347,7 +368,7 @@ impl Lexer {
                         ));
                     }
 
-                    Self::add_token(&mut tokens, Token::String(value), location);
+                    self.add_token(&mut tokens, Token::String(value), location);
                 }
 
                 '0'..='9' => {
@@ -363,7 +384,7 @@ impl Lexer {
                     }
 
                     let value = number.parse::<i64>().map_err(|_| {
-                        Self::error(
+                        self.error(
                             LexicalErrorKind::InvalidNumber,
                             format!("Invalid or out-of-range number '{}'.", number),
                             "Use a whole number within the supported i64 range.".to_string(),
@@ -371,7 +392,7 @@ impl Lexer {
                         )
                     })?;
 
-                    Self::add_token(&mut tokens, Token::Number(value), location);
+                    self.add_token(&mut tokens, Token::Number(value), location);
                 }
 
                 _ if ch.is_alphabetic() || ch == '_' => {
@@ -406,11 +427,11 @@ impl Lexer {
                         _ => Token::Identifier(identifier),
                     };
 
-                    Self::add_token(&mut tokens, token, location);
+                    self.add_token(&mut tokens, token, location);
                 }
 
                 _ => {
-                    return Err(Self::error(
+                    return Err(self.error(
                         LexicalErrorKind::UnexpectedCharacter,
                         format!("Unexpected character '{}'.", ch),
                         "Remove this character or replace it with a supported Sema symbol."
@@ -421,7 +442,8 @@ impl Lexer {
             }
         }
 
-        Self::add_token(&mut tokens, Token::Eof, self.location());
+        let eof_location = self.location();
+        self.add_token(&mut tokens, Token::Eof, eof_location);
 
         Ok(tokens)
     }

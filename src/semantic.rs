@@ -62,14 +62,14 @@ pub struct SemanticError {
 
 impl SemanticError {
     pub fn diagnostic(&self) -> Diagnostic {
-        Diagnostic {
-            code: self.code.clone(),
-            category: self.category.clone(),
-            severity: DiagnosticSeverity::Error,
-            message: self.message.clone(),
-            suggestion: self.suggestion.clone(),
-            location: self.location.clone(),
-        }
+        Diagnostic::new(
+            self.code.clone(),
+            self.category.clone(),
+            DiagnosticSeverity::Error,
+            self.message.clone(),
+            self.suggestion.clone(),
+            self.location.clone(),
+        )
     }
 }
 

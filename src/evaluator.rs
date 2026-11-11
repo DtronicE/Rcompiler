@@ -133,16 +133,16 @@ fn format_runtime_error(message: String, location: Option<&SourceLocation>) -> S
         return message;
     }
 
-    let diagnostic = Diagnostic {
-        code: "RUN001".to_string(),
-        category: "RUNTIME".to_string(),
-        severity: DiagnosticSeverity::Error,
+    let diagnostic = Diagnostic::new(
+        "RUN001",
+        "RUNTIME",
+        DiagnosticSeverity::Error,
         message,
-        suggestion: String::new(),
-        location: location.cloned(),
-    };
+        "",
+        location.cloned(),
+    );
 
-    diagnostic.to_string()
+    diagnostic.to_string().replace(" --> line ", " --> Line ")
 }
 
 pub fn evaluate(statements: &[Statement]) -> Result<Vec<GameAction>, String> {
