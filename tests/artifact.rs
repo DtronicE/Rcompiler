@@ -128,3 +128,105 @@ fn compiled_artifact_rejects_incorrect_statements_type() {
 
     assert!(matches!(result, Err(ArtifactError::InvalidJson(_))));
 }
+
+// Runtime safety tests for compiled artifacts.
+
+fn execute_artifact(source: &str) -> Result<Vec<rcompiler::evaluator::GameAction>, String> {
+    let statements = compile(source).map_err(|error| error.to_string())?;
+
+    let artifact = CompiledArtifact::new(statements);
+
+    let json = artifact.to_json().map_err(|error| error.to_string())?;
+
+    let restored = CompiledArtifact::from_json(&json).map_err(|error| error.to_string())?;
+
+    evaluator::evaluate(&restored.statements)
+}
+
+#[test]
+fn compiled_artifact_stops_infinite_while_loop() {
+    let source = r#"
+        set(count, 0)
+
+        while (true)
+            set(count, count + 1)
+        end
+    "#;
+
+    let result = execute_artifact(source);
+
+    assert!(
+        result.is_err(),
+        "Infinite loops must be stopped when executing compiled artifacts"
+    );
+
+    assert!(
+        result
+            .unwrap_err()
+            .contains("maximum execution steps exceeded"),
+        "Expected the execution step limit to stop the loop"
+    );
+}
+
+#[test]
+fn compiled_artifact_stops_excessive_function_recursion() {
+    let source = r#"
+        define(loop_forever)
+            loop_forever()
+        end
+
+        loop_forever()
+    "#;
+
+    let result = execute_artifact(source);
+
+    assert!(
+        result.is_err(),
+        "Excessive recursion must be stopped when executing compiled artifacts"
+    );
+
+    assert!(
+        result
+            .unwrap_err()
+            .contains("Maximum function call depth exceeded"),
+        "Expected the function call depth limit to stop recursion"
+    );
+}
+
+#[test]
+fn compiled_artifact_executes_normal_loop_successfully() {
+    let source = r#"
+        set(count, 0)
+
+        repeat(5)
+            set(count, count + 1)
+        end
+
+        show(count)
+    "#;
+
+    let result = execute_artifact(source);
+
+    assert!(
+        result.is_ok(),
+        "A normal loop should execute successfully from a compiled artifact"
+    );
+}
+
+#[test]
+fn compiled_artifact_executes_normal_function_successfully() {
+    let source = r#"
+        define(greet)
+            show("Hello from Sema!")
+        end
+
+        greet()
+    "#;
+
+    let result = execute_artifact(source);
+
+    assert!(
+        result.is_ok(),
+        "A normal function should execute successfully from a compiled artifact"
+    );
+}
