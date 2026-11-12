@@ -1,0 +1,151 @@
+
+{
+  "scopeName": "source.sema",
+  "patterns": [
+    { "include": "#comments" },
+    { "include": "#strings" },
+    { "include": "#builtins" },
+    { "include": "#keywords" },
+    { "include": "#function-calls" },
+    { "include": "#constants" },
+    { "include": "#numbers" },
+    { "include": "#operators" },
+    { "include": "#punctuation" }
+  ],
+  "repository": {
+    "comments": {
+      "patterns": [
+        {
+          "name": "comment.line.double-slash.sema",
+          "match": "//.*$"
+        },
+        {
+          "name": "comment.block.sema",
+          "begin": "/c",
+          "end": "c/",
+          "beginCaptures": {
+            "0": {
+              "name": "punctuation.definition.comment.begin.sema"
+            }
+          },
+          "endCaptures": {
+            "0": {
+              "name": "punctuation.definition.comment.end.sema"
+            }
+          }
+        }
+      ]
+    },
+    "strings": {
+      "name": "string.quoted.double.sema",
+      "begin": "\"",
+      "end": "\"",
+      "beginCaptures": {
+        "0": {
+          "name": "punctuation.definition.string.begin.sema"
+        }
+      },
+      "endCaptures": {
+        "0": {
+          "name": "punctuation.definition.string.end.sema"
+        }
+      }
+    },
+    "builtins": {
+      "patterns": [
+        {
+          "name": "support.function.builtin.sema",
+          "match": "\\b(length|push|remove)(?=\\s*\\()"
+        }
+      ]
+    },
+    "keywords": {
+      "patterns": [
+        {
+          "name": "keyword.control.sema",
+          "match": "\\b(if|else|end|repeat|while|define|return|import)\\b"
+        },
+        {
+          "name": "keyword.declaration.sema",
+          "match": "\\b(set|const)\\b"
+        },
+        {
+          "name": "keyword.output.sema",
+          "match": "\\b(show|move)\\b"
+        },
+        {
+          "name": "keyword.operator.logical.sema",
+          "match": "\\b(and|or|not)\\b"
+        }
+      ]
+    },
+    "function-calls": {
+      "patterns": [
+        {
+          "name": "entity.name.function.sema",
+          "match": "\\b[A-Za-z_][A-Za-z0-9_]*(?:\\.[A-Za-z_][A-Za-z0-9_]*)*(?=\\s*\\()"
+        }
+      ]
+    },
+    "constants": {
+      "patterns": [
+        {
+          "name": "constant.language.boolean.sema",
+          "match": "\\b(true|false)\\b"
+        }
+      ]
+    },
+    "numbers": {
+      "patterns": [
+        {
+          "name": "constant.numeric.sema",
+          "match": "\\b[0-9]+\\b"
+        }
+      ]
+    },
+    "operators": {
+      "patterns": [
+        {
+          "name": "keyword.operator.comparison.sema",
+          "match": "==|!=|<=|>=|<|>"
+        },
+        {
+          "name": "keyword.operator.assignment.sema",
+          "match": "="
+        },
+        {
+          "name": "keyword.operator.arithmetic.sema",
+          "match": "[+*/-]"
+        }
+      ]
+    },
+    "punctuation": {
+      "patterns": [
+        {
+          "name": "punctuation.separator.comma.sema",
+          "match": ","
+        },
+        {
+          "name": "punctuation.accessor.sema",
+          "match": "\\."
+        },
+        {
+          "name": "punctuation.section.group.begin.sema",
+          "match": "\\("
+        },
+        {
+          "name": "punctuation.section.group.end.sema",
+          "match": "\\)"
+        },
+        {
+          "name": "punctuation.section.array.begin.sema",
+          "match": "\\["
+        },
+        {
+          "name": "punctuation.section.array.end.sema",
+          "match": "\\]"
+        }
+      ]
+    }
+  }
+}

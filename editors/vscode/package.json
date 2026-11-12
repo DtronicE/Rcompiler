@@ -1,0 +1,77 @@
+
+{
+  "name": "sema-language",
+  "displayName": "SEMA Language",
+  "description": "Language support for SEMA — Simple, expressive programming for interactive worlds.",
+  "version": "0.1.0",
+  "publisher": "dtronice",
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Programming Languages",
+    "Themes"
+  ],
+  "main": "./extension.js",
+  "activationEvents": [
+    "onLanguage:sema",
+    "onCommand:sema.runCurrentFile",
+    "onCommand:sema.checkCurrentFile"
+  ],
+  "contributes": {
+    "languages": [
+      {
+        "id": "sema",
+        "aliases": ["SEMA", "sema"],
+        "extensions": [".sm"],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "sema",
+        "scopeName": "source.sema",
+        "path": "./syntaxes/sema.tmLanguage.json"
+      }
+    ],
+    "themes": [
+      {
+        "label": "SEMA Midnight Spectrum",
+        "uiTheme": "vs-dark",
+        "path": "./themes/sema-midnight-color-theme.json"
+      },
+      {
+        "label": "SEMA Spectrum Light",
+        "uiTheme": "vs",
+        "path": "./themes/sema-light-color-theme.json"
+      }
+    ],
+    "commands": [
+      {
+        "command": "sema.runCurrentFile",
+        "title": "SEMA: Run Current File"
+      },
+      {
+        "command": "sema.checkCurrentFile",
+        "title": "SEMA: Check Current File"
+      }
+    ],
+    "keybindings": [
+      {
+        "command": "sema.runCurrentFile",
+        "key": "ctrl+f5",
+        "mac": "cmd+f5",
+        "when": "editorLangId == sema"
+      }
+    ],
+    "menus": {
+      "editor/title": [
+        {
+          "command": "sema.runCurrentFile",
+          "when": "editorLangId == sema",
+          "group": "navigation@1"
+        }
+      ]
+    }
+  }
+}
