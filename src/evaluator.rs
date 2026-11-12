@@ -207,7 +207,7 @@ fn execute_statements(
                     ));
                 }
 
-                Statement::Set { name, value } => {
+                Statement::Set { name, value, .. } => {
                     if constants.contains(name) {
                         return Err(format!(
                             "Cannot modify constant '{}'. Constants are immutable",
@@ -235,7 +235,7 @@ fn execute_statements(
                     }
                 }
 
-                Statement::Const { name, value } => {
+                Statement::Const { name, value, .. } => {
                     if call_depth != 0 {
                         return Err("Constants can only be declared outside functions".to_string());
                     }
@@ -260,7 +260,9 @@ fn execute_statements(
                     });
                 }
 
-                Statement::SetIndex { name, index, value } => {
+                Statement::SetIndex {
+                    name, index, value, ..
+                } => {
                     if constants.contains(name) {
                         return Err(format!("Cannot modify array '{}': it is a constant", name));
                     }
@@ -487,6 +489,7 @@ fn execute_statements(
                     name,
                     parameters,
                     body,
+                    ..
                 } => {
                     if functions.contains_key(name) {
                         return Err(format!("Function '{}' is already defined", name));
@@ -782,6 +785,7 @@ fn evaluate_expression(
         Expr::Located {
             expression,
             location,
+            ..
         } => evaluate_expression(
             expression, variables, constants, functions, actions, steps, call_depth,
         )

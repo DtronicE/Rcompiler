@@ -6,6 +6,13 @@ pub struct SourceLocation {
     pub column: usize,
 }
 
+/// A source span with an inclusive start and exclusive end position.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct SourceRange {
+    pub start: SourceLocation,
+    pub end: SourceLocation,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum DiagnosticSeverity {
     Error,
@@ -20,6 +27,7 @@ pub struct Diagnostic {
     pub suggestion: String,
     pub file: Option<String>,
     pub location: Option<SourceLocation>,
+    pub range: Option<SourceRange>,
     pub source_line: Option<String>,
 }
 
@@ -40,12 +48,19 @@ impl Diagnostic {
             suggestion: suggestion.into(),
             file: None,
             location,
+            range: None,
             source_line: None,
         }
     }
 
     pub fn with_file(mut self, file: impl Into<String>) -> Self {
         self.file = Some(file.into());
+        self
+    }
+
+    pub fn with_range(mut self, range: SourceRange) -> Self {
+        self.location = Some(range.start.clone());
+        self.range = Some(range);
         self
     }
 
@@ -74,10 +89,21 @@ impl fmt::Display for Diagnostic {
                 if let Some(source_line) = &self.source_line {
                     writeln!(formatter, "  |")?;
                     writeln!(formatter, "{:>2} | {}", location.line, source_line)?;
+
+                    let start_column = location.column.saturating_sub(1);
+
+                    let marker_width = self
+                        .range
+                        .as_ref()
+                        .filter(|range| range.start.line == range.end.line)
+                        .map(|range| range.end.column.saturating_sub(range.start.column).max(1))
+                        .unwrap_or(1);
+
                     writeln!(
                         formatter,
-                        "  | {}^",
-                        " ".repeat(location.column.saturating_sub(1))
+                        "  | {}{}",
+                        " ".repeat(start_column),
+                        "^".repeat(marker_width)
                     )?;
                 }
             }

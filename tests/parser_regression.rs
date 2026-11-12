@@ -1,10 +1,16 @@
 use rcompiler::lexer::tokenize;
-use rcompiler::parser::Parser;
+use rcompiler::parser::{Parser, ParserError};
 
 fn parse_source(source: &str) -> Result<(), String> {
     let tokens = tokenize(source)?;
     let mut parser = Parser::new(&tokens);
     parser.parse().map(|_| ())
+}
+
+fn parse_source_diagnostic(source: &str) -> Result<(), ParserError> {
+    let tokens = tokenize(source).expect("test source should tokenize");
+    let mut parser = Parser::new(&tokens);
+    parser.parse_diagnostics().map(|_| ())
 }
 
 #[test]
@@ -175,4 +181,37 @@ fn missing_expression_error_includes_source_line_and_caret() {
     assert!(error.contains("PAR009"));
     assert!(error.contains("    )"));
     assert!(error.contains('^'));
+}
+
+#[test]
+fn unexpected_token_error_has_correct_source_range() {
+    let error = parse_source_diagnostic("show(1 2)").unwrap_err();
+
+    assert_eq!(error.code.as_ref(), "PAR002");
+    assert_eq!(error.range.start.line, 1);
+    assert_eq!(error.range.start.column, 8);
+    assert_eq!(error.range.end.line, 1);
+    assert_eq!(error.range.end.column, 9);
+}
+
+#[test]
+fn missing_closing_parenthesis_at_eof_has_zero_width_range() {
+    let error = parse_source_diagnostic("show(1").unwrap_err();
+
+    assert_eq!(error.code.as_ref(), "PAR002");
+    assert_eq!(error.range.start.line, 1);
+    assert_eq!(error.range.start.column, 7);
+    assert_eq!(error.range.end.line, 1);
+    assert_eq!(error.range.end.column, 7);
+}
+
+#[test]
+fn missing_expression_error_has_correct_source_range() {
+    let error = parse_source_diagnostic("show()").unwrap_err();
+
+    assert_eq!(error.code.as_ref(), "PAR009");
+    assert_eq!(error.range.start.line, 1);
+    assert_eq!(error.range.start.column, 6);
+    assert_eq!(error.range.end.line, 1);
+    assert_eq!(error.range.end.column, 7);
 }

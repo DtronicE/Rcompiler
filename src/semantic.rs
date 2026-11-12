@@ -1,6 +1,6 @@
 use std::collections::{HashMap, HashSet};
 
-use crate::diagnostics::{Diagnostic, DiagnosticSeverity};
+use crate::diagnostics::{Diagnostic, DiagnosticSeverity, SourceRange};
 use crate::lexer::SourceLocation;
 use crate::module_loader::SemanticSourceGroup;
 use crate::parser::{Expr, Statement};
@@ -63,6 +63,7 @@ pub struct SemanticError {
     pub suggestion: String,
     pub file: Option<String>,
     pub location: Option<SourceLocation>,
+    pub range: Option<SourceRange>,
     pub source_line: Option<String>,
 }
 
@@ -81,10 +82,15 @@ impl SemanticError {
             diagnostic = diagnostic.with_file(file.clone());
         }
 
-        match &self.source_line {
-            Some(source_line) => diagnostic.with_source_line(source_line.clone()),
-            None => diagnostic,
+        if let Some(range) = &self.range {
+            diagnostic = diagnostic.with_range(range.clone());
         }
+
+        if let Some(source_line) = &self.source_line {
+            diagnostic = diagnostic.with_source_line(source_line.clone());
+        }
+
+        diagnostic
     }
 }
 
@@ -107,6 +113,7 @@ struct PendingFunction {
     parameters: Vec<String>,
     body: Vec<Statement>,
     location: Option<SourceLocation>,
+    name_range: Option<SourceRange>,
     source_lines: Vec<String>,
     file: Option<String>,
 }
@@ -142,13 +149,19 @@ impl Analyzer {
         self.source_lines.get(line - 1).cloned()
     }
 
-    fn report(
+    fn report_with_range(
         &mut self,
         kind: SemanticErrorKind,
         message: String,
         suggestion: String,
         location: Option<SourceLocation>,
+        range: Option<SourceRange>,
     ) {
+        let location = range
+            .as_ref()
+            .map(|source_range| source_range.start.clone())
+            .or(location);
+
         let source_line = self.source_line(&location);
 
         self.errors.push(SemanticError {
@@ -159,6 +172,7 @@ impl Analyzer {
             suggestion,
             file: self.current_file.clone(),
             location,
+            range,
             source_line,
         });
     }
@@ -170,27 +184,36 @@ impl Analyzer {
         suggestion: String,
         expression: &Expr,
     ) {
-        self.report(
-            kind,
-            message,
-            suggestion,
-            Self::expression_location(expression),
-        );
+        let (location, range) = Self::expression_span(expression);
+
+        self.report_with_range(kind, message, suggestion, location, range);
+    }
+
+    fn expression_span(expression: &Expr) -> (Option<SourceLocation>, Option<SourceRange>) {
+        match expression {
+            Expr::Located {
+                location, range, ..
+            } => (Some(location.clone()), Some(range.clone())),
+
+            Expr::Index { array, .. } => Self::expression_span(array),
+
+            Expr::Binary { left, .. } | Expr::Compare { left, .. } | Expr::Logical { left, .. } => {
+                Self::expression_span(left)
+            }
+
+            Expr::Not(inner) => Self::expression_span(inner),
+
+            Expr::FunctionCall { arguments, .. } | Expr::Array(arguments) => arguments
+                .first()
+                .map(Self::expression_span)
+                .unwrap_or((None, None)),
+
+            _ => (None, None),
+        }
     }
 
     fn expression_location(expression: &Expr) -> Option<SourceLocation> {
-        match expression {
-            Expr::Located { location, .. } => Some(location.clone()),
-            Expr::Index { array, .. } => Self::expression_location(array),
-            Expr::Binary { left, .. } | Expr::Compare { left, .. } | Expr::Logical { left, .. } => {
-                Self::expression_location(left)
-            }
-            Expr::Not(inner) => Self::expression_location(inner),
-            Expr::FunctionCall { arguments, .. } | Expr::Array(arguments) => {
-                arguments.first().and_then(Self::expression_location)
-            }
-            _ => None,
-        }
+        Self::expression_span(expression).0
     }
 
     fn unwrap_expression(expression: &Expr) -> &Expr {
@@ -211,16 +234,18 @@ impl Analyzer {
                 Statement::Located {
                     statement,
                     location,
+                    range,
                 } => {
                     self.analyze_statement(
                         statement,
                         scope,
                         inside_function,
                         Some(location.clone()),
+                        Some(range.clone()),
                     );
                 }
                 other => {
-                    self.analyze_statement(other, scope, inside_function, None);
+                    self.analyze_statement(other, scope, inside_function, None, None);
                 }
             }
         }
@@ -232,38 +257,52 @@ impl Analyzer {
         scope: &mut Scope,
         inside_function: bool,
         statement_location: Option<SourceLocation>,
+        statement_range: Option<SourceRange>,
     ) {
         match statement {
             Statement::Located {
                 statement,
                 location,
+                range,
             } => {
-                self.analyze_statement(statement, scope, inside_function, Some(location.clone()));
+                self.analyze_statement(
+                    statement,
+                    scope,
+                    inside_function,
+                    Some(location.clone()),
+                    Some(range.clone()),
+                );
             }
 
             Statement::Import { module } => {
                 if inside_function {
-                    self.report(
+                    self.report_with_range(
                         SemanticErrorKind::InvalidImport,
                         format!("Module '{}' cannot be imported inside a function.", module),
                         "Move this import to the top level of the program.".to_string(),
                         statement_location,
+                        statement_range,
                     );
                 } else if !self.imported_modules.insert(module.clone()) {
-                    self.report(
+                    self.report_with_range(
                         SemanticErrorKind::InvalidImport,
                         format!("Module '{}' has already been imported.", module),
                         "Import each module only once.".to_string(),
                         statement_location,
+                        statement_range,
                     );
                 }
             }
 
-            Statement::Set { name, value } => {
+            Statement::Set {
+                name,
+                name_range,
+                value,
+            } => {
                 self.check_expression(value, scope);
 
                 if scope.constants.contains(name) {
-                    self.report_at_expression(
+                    self.report_with_range(
                         SemanticErrorKind::ConstantModification,
                         format!(
                             "Cannot modify constant '{}'. Constants are immutable.",
@@ -271,7 +310,8 @@ impl Analyzer {
                         ),
                         "Use a different variable name if you need a value that can change."
                             .to_string(),
-                        value,
+                        Some(name_range.start.clone()),
+                        Some(name_range.clone()),
                     );
                 } else {
                     scope.rejected_constants.remove(name);
@@ -279,35 +319,42 @@ impl Analyzer {
                 }
             }
 
-            Statement::Const { name, value } => {
+            Statement::Const {
+                name,
+                name_range,
+                value,
+            } => {
                 self.check_expression(value, scope);
 
                 if inside_function {
-                    self.report_at_expression(
+                    self.report_with_range(
                         SemanticErrorKind::ConstantDeclarationInFunction,
                         format!("Constant '{}' cannot be declared inside a function.", name),
                         "Declare this constant at the top level of your Sema program.".to_string(),
-                        value,
+                        Some(name_range.start.clone()),
+                        Some(name_range.clone()),
                     );
 
                     scope.rejected_constants.insert(name.clone());
                 } else if scope.constants.contains(name) {
-                    self.report_at_expression(
+                    self.report_with_range(
                         SemanticErrorKind::DuplicateConstant,
                         format!("Constant '{}' has already been declared.", name),
                         "Choose another constant name. Constants cannot be declared twice."
                             .to_string(),
-                        value,
+                        Some(name_range.start.clone()),
+                        Some(name_range.clone()),
                     );
                 } else if scope.variables.contains(name) {
-                    self.report_at_expression(
+                    self.report_with_range(
                         SemanticErrorKind::ConstantNameConflict,
                         format!(
                             "Cannot declare constant '{}': a variable with this name already exists.",
                             name
                         ),
                         "Choose a different name for the constant.".to_string(),
-                        value,
+                        Some(name_range.start.clone()),
+                        Some(name_range.clone()),
                     );
                 } else {
                     scope.rejected_constants.remove(name);
@@ -316,22 +363,29 @@ impl Analyzer {
                 }
             }
 
-            Statement::SetIndex { name, index, value } => {
+            Statement::SetIndex {
+                name,
+                name_range,
+                index,
+                value,
+            } => {
                 if !scope.variables.contains(name) {
-                    self.report_at_expression(
+                    self.report_with_range(
                         SemanticErrorKind::UndefinedVariable,
                         format!("Undefined variable: '{}'.", name),
                         format!("Create the array first using set({}, [...]).", name),
-                        index,
+                        Some(name_range.start.clone()),
+                        Some(name_range.clone()),
                     );
                 }
 
                 if scope.constants.contains(name) {
-                    self.report_at_expression(
+                    self.report_with_range(
                         SemanticErrorKind::ConstantModification,
                         format!("Cannot modify array '{}': it is a constant.", name),
                         "Constants cannot be changed. Use a mutable array instead.".to_string(),
-                        index,
+                        Some(name_range.start.clone()),
+                        Some(name_range.clone()),
                     );
                 }
 
@@ -401,15 +455,17 @@ impl Analyzer {
 
             Statement::FunctionDefinition {
                 name,
+                name_range,
                 parameters,
                 body,
             } => {
                 if self.functions.contains_key(name) {
-                    self.report(
+                    self.report_with_range(
                         SemanticErrorKind::DuplicateFunction,
                         format!("Function '{}' is already defined.", name),
                         "Give each function a unique name.".to_string(),
-                        statement_location,
+                        Some(name_range.start.clone()),
+                        Some(name_range.clone()),
                     );
                 } else {
                     self.functions.insert(name.clone(), parameters.len());
@@ -419,6 +475,7 @@ impl Analyzer {
                         parameters: parameters.clone(),
                         body: body.clone(),
                         location: statement_location,
+                        name_range: Some(name_range.clone()),
                         source_lines: self.source_lines.clone(),
                         file: self.current_file.clone(),
                     });
@@ -426,17 +483,24 @@ impl Analyzer {
             }
 
             Statement::FunctionCall { name, arguments } => {
-                self.check_statement_call(name, arguments, scope, statement_location);
+                self.check_statement_call(
+                    name,
+                    arguments,
+                    scope,
+                    statement_location,
+                    statement_range,
+                );
             }
 
             Statement::Return(expression) => {
                 if !inside_function {
-                    self.report(
+                    self.report_with_range(
                         SemanticErrorKind::ReturnOutsideFunction,
                         "Return statements can only be used inside functions.".to_string(),
                         "Move this return statement inside a function declared with define()."
                             .to_string(),
                         statement_location,
+                        statement_range,
                     );
                 }
 
@@ -451,16 +515,18 @@ impl Analyzer {
         arguments: &[Expr],
         scope: &Scope,
         statement_location: Option<SourceLocation>,
+        statement_range: Option<SourceRange>,
     ) {
         match name {
             "push" | "remove" => {
                 if arguments.len() != 2 {
-                    self.report(
+                    self.report_with_range(
                         SemanticErrorKind::InvalidBuiltinUsage,
                         format!("{}() expects exactly 2 arguments.", name),
                         format!("Use {}(array_name, value_or_index).", name),
                         statement_location
                             .or_else(|| arguments.first().and_then(Self::expression_location)),
+                        statement_range,
                     );
 
                     for argument in arguments {
@@ -523,6 +589,7 @@ impl Analyzer {
                     arguments.len(),
                     statement_location
                         .or_else(|| arguments.first().and_then(Self::expression_location)),
+                    statement_range,
                 );
             }
         }
@@ -533,15 +600,17 @@ impl Analyzer {
         name: &str,
         argument_count: usize,
         location: Option<SourceLocation>,
+        range: Option<SourceRange>,
     ) {
         if let Some((module, _function)) = name.split_once('.')
             && !self.imported_modules.contains(module)
         {
-            self.report(
+            self.report_with_range(
                 SemanticErrorKind::UndefinedFunction,
                 format!("Module '{}' has not been imported.", module),
                 format!("Add `import {}` before using this function.", module),
                 location,
+                range,
             );
             return;
         }
@@ -549,7 +618,7 @@ impl Analyzer {
         match self.functions.get(name).copied() {
             Some(expected_count) => {
                 if expected_count != argument_count {
-                    self.report(
+                    self.report_with_range(
                         SemanticErrorKind::WrongArgumentCount,
                         format!(
                             "Function '{}' expects {} argument(s), but received {}.",
@@ -560,12 +629,13 @@ impl Analyzer {
                             expected_count, name
                         ),
                         location,
+                        range,
                     );
                 }
             }
 
             None => {
-                self.report(
+                self.report_with_range(
                     SemanticErrorKind::UndefinedFunction,
                     format!("Function '{}' is not defined.", name),
                     format!(
@@ -573,13 +643,14 @@ impl Analyzer {
                         name
                     ),
                     location,
+                    range,
                 );
             }
         }
     }
 
     fn check_expression(&mut self, expression: &Expr, scope: &Scope) {
-        self.check_expression_at(expression, scope, None);
+        self.check_expression_at(expression, scope, None, None);
     }
 
     fn check_expression_at(
@@ -587,13 +658,20 @@ impl Analyzer {
         expression: &Expr,
         scope: &Scope,
         inherited_location: Option<SourceLocation>,
+        inherited_range: Option<SourceRange>,
     ) {
         match expression {
             Expr::Located {
                 expression,
                 location,
+                range,
             } => {
-                self.check_expression_at(expression, scope, Some(location.clone()));
+                self.check_expression_at(
+                    expression,
+                    scope,
+                    Some(location.clone()),
+                    Some(range.clone()),
+                );
             }
 
             Expr::Number(_) | Expr::String(_) | Expr::Boolean(_) => {}
@@ -603,7 +681,7 @@ impl Analyzer {
                     && !scope.rejected_constants.contains(name)
                     && !matches!(name.as_str(), "up" | "down" | "left" | "right")
                 {
-                    self.report(
+                    self.report_with_range(
                         SemanticErrorKind::UndefinedVariable,
                         format!("Undefined variable: '{}'.", name),
                         format!(
@@ -611,51 +689,73 @@ impl Analyzer {
                             name
                         ),
                         inherited_location,
+                        inherited_range,
                     );
                 }
             }
 
             Expr::Array(elements) => {
                 for element in elements {
-                    self.check_expression_at(element, scope, inherited_location.clone());
+                    self.check_expression_at(
+                        element,
+                        scope,
+                        inherited_location.clone(),
+                        inherited_range.clone(),
+                    );
                 }
             }
 
             Expr::Index { array, index } => {
-                self.check_expression_at(array, scope, inherited_location.clone());
-                self.check_expression_at(index, scope, inherited_location);
+                self.check_expression_at(
+                    array,
+                    scope,
+                    inherited_location.clone(),
+                    inherited_range.clone(),
+                );
+                self.check_expression_at(index, scope, inherited_location, inherited_range);
             }
 
             Expr::Binary { left, right, .. }
             | Expr::Compare { left, right, .. }
             | Expr::Logical { left, right, .. } => {
-                self.check_expression_at(left, scope, inherited_location.clone());
-                self.check_expression_at(right, scope, inherited_location);
+                self.check_expression_at(
+                    left,
+                    scope,
+                    inherited_location.clone(),
+                    inherited_range.clone(),
+                );
+                self.check_expression_at(right, scope, inherited_location, inherited_range);
             }
 
             Expr::Not(inner) => {
-                self.check_expression_at(inner, scope, inherited_location);
+                self.check_expression_at(inner, scope, inherited_location, inherited_range);
             }
 
             Expr::FunctionCall { name, arguments } => {
                 for argument in arguments {
-                    self.check_expression_at(argument, scope, inherited_location.clone());
+                    self.check_expression_at(
+                        argument,
+                        scope,
+                        inherited_location.clone(),
+                        inherited_range.clone(),
+                    );
                 }
 
                 match name.as_str() {
                     "length" => {
                         if arguments.len() != 1 {
-                            self.report(
+                            self.report_with_range(
                                 SemanticErrorKind::InvalidBuiltinUsage,
                                 "length() expects exactly 1 argument.".to_string(),
                                 "Use length(array_name) to get the number of elements.".to_string(),
                                 inherited_location,
+                                inherited_range,
                             );
                         }
                     }
 
                     "push" | "remove" => {
-                        self.report(
+                        self.report_with_range(
                             SemanticErrorKind::InvalidBuiltinUsage,
                             format!(
                                 "{}() is a statement operation and cannot be used as an expression.",
@@ -666,11 +766,17 @@ impl Analyzer {
                                 name
                             ),
                             inherited_location,
+                            inherited_range,
                         );
                     }
 
                     _ => {
-                        self.check_function_call(name, arguments.len(), inherited_location);
+                        self.check_function_call(
+                            name,
+                            arguments.len(),
+                            inherited_location,
+                            inherited_range,
+                        );
                     }
                 }
             }
@@ -707,7 +813,7 @@ fn analyze_groups(
 
         for parameter in &function.parameters {
             if function_scope.constants.contains(parameter) {
-                analyzer.report(
+                analyzer.report_with_range(
                     SemanticErrorKind::ConstantNameConflict,
                     format!(
                         "Function parameter '{}' cannot shadow a constant in '{}'.",
@@ -715,6 +821,7 @@ fn analyze_groups(
                     ),
                     "Rename the parameter so it does not conflict with a constant.".to_string(),
                     function.location.clone(),
+                    function.name_range.clone(),
                 );
             }
 

@@ -1,4 +1,4 @@
-use crate::diagnostics::{Diagnostic, DiagnosticSeverity};
+use crate::diagnostics::{Diagnostic, DiagnosticSeverity, SourceRange};
 use crate::lexer::{SourceLocation, SpannedToken, Token};
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -67,6 +67,7 @@ pub enum Expr {
     Located {
         expression: Box<Expr>,
         location: SourceLocation,
+        range: SourceRange,
     },
 }
 
@@ -75,20 +76,24 @@ pub enum Statement {
     Located {
         statement: Box<Statement>,
         location: SourceLocation,
+        range: SourceRange,
     },
     Import {
         module: String,
     },
     Set {
         name: String,
+        name_range: SourceRange,
         value: Expr,
     },
     Const {
         name: String,
+        name_range: SourceRange,
         value: Expr,
     },
     SetIndex {
         name: String,
+        name_range: SourceRange,
         index: Expr,
         value: Expr,
     },
@@ -112,6 +117,7 @@ pub enum Statement {
     },
     FunctionDefinition {
         name: String,
+        name_range: SourceRange,
         parameters: Vec<String>,
         body: Vec<Statement>,
     },
@@ -129,6 +135,7 @@ pub struct ParserError {
     pub message: Box<str>,
     pub suggestion: Box<str>,
     pub location: Box<SourceLocation>,
+    pub range: Box<SourceRange>,
     pub source_line: Box<str>,
 }
 
@@ -142,6 +149,7 @@ impl ParserError {
             self.suggestion.to_string(),
             Some((*self.location).clone()),
         )
+        .with_range((*self.range).clone())
         .with_source_line(self.source_line.to_string())
     }
 }
@@ -241,12 +249,18 @@ impl<'a> Parser<'a> {
         suggestion: &str,
         location: &SourceLocation,
     ) -> ParserError {
-        let source_line = self
-            .tokens
-            .iter()
-            .find(|token| &token.location == location)
+        let matching_token = self.tokens.iter().find(|token| &token.location == location);
+
+        let source_line = matching_token
             .map(|token| token.source_line.clone().into_boxed_str())
             .unwrap_or_default();
+
+        let range = matching_token
+            .map(|token| token.range.clone())
+            .unwrap_or_else(|| SourceRange {
+                start: location.clone(),
+                end: location.clone(),
+            });
 
         ParserError {
             code: code.into(),
@@ -254,6 +268,7 @@ impl<'a> Parser<'a> {
             message: message.into(),
             suggestion: suggestion.into(),
             location: Box::new(location.clone()),
+            range: Box::new(range),
             source_line,
         }
     }
@@ -310,10 +325,11 @@ impl<'a> Parser<'a> {
         )
     }
 
-    fn located(&self, expression: Expr, location: SourceLocation) -> Expr {
+    fn located(&self, expression: Expr, location: SourceLocation, range: SourceRange) -> Expr {
         Expr::Located {
             expression: Box::new(expression),
             location,
+            range,
         }
     }
 
@@ -342,6 +358,7 @@ impl<'a> Parser<'a> {
 
     fn parse_statement(&mut self) -> Result<Statement, ParserError> {
         let location = self.current().location.clone();
+        let range = self.current().range.clone();
 
         let statement = match &self.current().token {
             Token::Import => self.parse_import()?,
@@ -371,6 +388,7 @@ impl<'a> Parser<'a> {
         Ok(Statement::Located {
             statement: Box::new(statement),
             location,
+            range,
         })
     }
 
@@ -402,6 +420,7 @@ impl<'a> Parser<'a> {
         self.expect(Token::LeftParen)?;
 
         let name_location = self.current().location.clone();
+        let name_range = self.current().range.clone();
 
         let name = match self.advance().token {
             Token::Identifier(name) => name,
@@ -430,7 +449,12 @@ impl<'a> Parser<'a> {
 
             self.expect(Token::RightParen)?;
 
-            return Ok(Statement::SetIndex { name, index, value });
+            return Ok(Statement::SetIndex {
+                name,
+                name_range,
+                index,
+                value,
+            });
         }
 
         self.expect(Token::Comma)?;
@@ -439,7 +463,11 @@ impl<'a> Parser<'a> {
 
         self.expect(Token::RightParen)?;
 
-        Ok(Statement::Set { name, value })
+        Ok(Statement::Set {
+            name,
+            name_range,
+            value,
+        })
     }
 
     fn parse_const(&mut self) -> Result<Statement, ParserError> {
@@ -447,6 +475,7 @@ impl<'a> Parser<'a> {
         self.expect(Token::LeftParen)?;
 
         let name_location = self.current().location.clone();
+        let name_range = self.current().range.clone();
 
         let name = match self.advance().token {
             Token::Identifier(name) => name,
@@ -483,7 +512,11 @@ impl<'a> Parser<'a> {
 
         self.expect(Token::RightParen)?;
 
-        Ok(Statement::Const { name, value })
+        Ok(Statement::Const {
+            name,
+            name_range,
+            value,
+        })
     }
 
     fn parse_show(&mut self) -> Result<Statement, ParserError> {
@@ -576,6 +609,7 @@ impl<'a> Parser<'a> {
         self.expect(Token::LeftParen)?;
 
         let name_location = self.current().location.clone();
+        let name_range = self.current().range.clone();
 
         let name = match self.advance().token {
             Token::Identifier(name) => name,
@@ -641,6 +675,7 @@ impl<'a> Parser<'a> {
 
         Ok(Statement::FunctionDefinition {
             name,
+            name_range,
             parameters,
             body,
         })
@@ -821,6 +856,7 @@ impl<'a> Parser<'a> {
             };
 
             let location = self.current().location.clone();
+            let range = self.current().range.clone();
 
             self.advance();
 
@@ -833,6 +869,7 @@ impl<'a> Parser<'a> {
                     right: Box::new(right),
                 },
                 location,
+                range,
             );
         }
 
@@ -859,7 +896,8 @@ impl<'a> Parser<'a> {
         }
 
         let spanned = self.advance();
-        let location = spanned.location;
+        let location = spanned.location.clone();
+        let range = spanned.range.clone();
 
         let expression = match spanned.token {
             Token::Number(number) => Expr::Number(number),
@@ -960,7 +998,7 @@ impl<'a> Parser<'a> {
             }
         };
 
-        Ok(self.located(expression, location))
+        Ok(self.located(expression, location, range))
     }
 }
 

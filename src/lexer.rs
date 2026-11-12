@@ -1,11 +1,12 @@
 pub use crate::diagnostics::SourceLocation;
-use crate::diagnostics::{Diagnostic, DiagnosticSeverity};
+use crate::diagnostics::{Diagnostic, DiagnosticSeverity, SourceRange};
 use std::fmt;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct SpannedToken {
     pub token: Token,
     pub location: SourceLocation,
+    pub range: SourceRange,
     pub source_line: String,
 }
 
@@ -40,6 +41,7 @@ pub struct LexicalError {
     pub message: Box<str>,
     pub suggestion: Box<str>,
     pub location: Box<SourceLocation>,
+    pub range: Box<SourceRange>,
     pub source_line: Box<str>,
 }
 
@@ -53,6 +55,7 @@ impl fmt::Display for LexicalError {
             self.suggestion.to_string(),
             Some((*self.location).clone()),
         )
+        .with_range((*self.range).clone())
         .with_source_line(self.source_line.to_string());
 
         write!(formatter, "{}", diagnostic)
@@ -154,12 +157,19 @@ impl Lexer {
             .unwrap_or_default()
     }
 
-    fn add_token(&self, tokens: &mut Vec<SpannedToken>, token: Token, location: SourceLocation) {
-        let source_line = self.source_line(&location);
+    fn add_token(&self, tokens: &mut Vec<SpannedToken>, token: Token, start: SourceLocation) {
+        let end = self.location();
+        let source_line = self.source_line(&start);
+
+        let range = SourceRange {
+            start: start.clone(),
+            end,
+        };
 
         tokens.push(SpannedToken {
             token,
-            location,
+            location: start,
+            range,
             source_line,
         });
     }
@@ -169,9 +179,10 @@ impl Lexer {
         kind: LexicalErrorKind,
         message: String,
         suggestion: String,
-        location: SourceLocation,
+        range: SourceRange,
     ) -> LexicalError {
-        let source_line = self.source_line(&location);
+        let source_line = self.source_line(&range.start);
+        let location = range.start.clone();
 
         LexicalError {
             code: kind.code().into(),
@@ -180,6 +191,7 @@ impl Lexer {
             message: message.into_boxed_str(),
             suggestion: suggestion.into_boxed_str(),
             location: Box::new(location),
+            range: Box::new(range),
             source_line: source_line.into_boxed_str(),
         }
     }
@@ -232,7 +244,10 @@ impl Lexer {
                                     LexicalErrorKind::UnterminatedMultilineComment,
                                     "Unterminated multiline comment.".to_string(),
                                     "Close the comment using c/.".to_string(),
-                                    location,
+                                    SourceRange {
+                                        start: location,
+                                        end: self.location(),
+                                    },
                                 ));
                             }
                         }
@@ -307,7 +322,10 @@ impl Lexer {
                             LexicalErrorKind::UnexpectedCharacter,
                             "Unexpected character '!'. Only '!=' is supported.".to_string(),
                             "Use '!=' for a not-equal comparison.".to_string(),
-                            location,
+                            SourceRange {
+                                start: location,
+                                end: self.location(),
+                            },
                         ));
                     }
                 }
@@ -365,7 +383,10 @@ impl Lexer {
                             LexicalErrorKind::UnterminatedString,
                             "Unterminated string.".to_string(),
                             "Add a closing double quote (\") to finish the string.".to_string(),
-                            location,
+                            SourceRange {
+                                start: location,
+                                end: self.location(),
+                            },
                         ));
                     }
 
@@ -384,12 +405,17 @@ impl Lexer {
                         }
                     }
 
+                    let end = self.location();
+
                     let value = number.parse::<i64>().map_err(|_| {
                         self.error(
                             LexicalErrorKind::InvalidNumber,
                             format!("Invalid or out-of-range number '{}'.", number),
                             "Use a whole number within the supported i64 range.".to_string(),
-                            location.clone(),
+                            SourceRange {
+                                start: location.clone(),
+                                end,
+                            },
                         )
                     })?;
 
@@ -433,12 +459,17 @@ impl Lexer {
                 }
 
                 _ => {
+                    self.advance();
+
                     return Err(self.error(
                         LexicalErrorKind::UnexpectedCharacter,
                         format!("Unexpected character '{}'.", ch),
                         "Remove this character or replace it with a supported Sema symbol."
                             .to_string(),
-                        location,
+                        SourceRange {
+                            start: location,
+                            end: self.location(),
+                        },
                     ));
                 }
             }

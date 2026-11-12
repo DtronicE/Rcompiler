@@ -289,17 +289,21 @@ fn qualify_statement(statement: Statement, module: &str) -> Statement {
         Statement::Located {
             statement,
             location,
+            range,
         } => Statement::Located {
             statement: Box::new(qualify_statement(*statement, module)),
             location,
+            range,
         },
 
         Statement::FunctionDefinition {
             name,
+            name_range,
             parameters,
             body,
         } => Statement::FunctionDefinition {
             name: format!("{}.{}", module, name),
+            name_range,
             parameters,
             body: body
                 .into_iter()
@@ -347,18 +351,34 @@ fn qualify_statement(statement: Statement, module: &str) -> Statement {
                 .collect(),
         },
 
-        Statement::Set { name, value } => Statement::Set {
+        Statement::Set {
             name,
+            name_range,
+            value,
+        } => Statement::Set {
+            name,
+            name_range,
             value: qualify_expression(value, module),
         },
 
-        Statement::Const { name, value } => Statement::Const {
+        Statement::Const {
             name,
+            name_range,
+            value,
+        } => Statement::Const {
+            name,
+            name_range,
             value: qualify_expression(value, module),
         },
 
-        Statement::SetIndex { name, index, value } => Statement::SetIndex {
+        Statement::SetIndex {
             name,
+            name_range,
+            index,
+            value,
+        } => Statement::SetIndex {
+            name,
+            name_range,
             index: qualify_expression(index, module),
             value: qualify_expression(value, module),
         },
@@ -384,9 +404,11 @@ fn qualify_expression(expression: Expr, module: &str) -> Expr {
         Expr::Located {
             expression,
             location,
+            range,
         } => Expr::Located {
             expression: Box::new(qualify_expression(*expression, module)),
             location,
+            range,
         },
 
         Expr::FunctionCall { name, arguments } => Expr::FunctionCall {

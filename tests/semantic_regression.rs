@@ -25,6 +25,31 @@ fn assert_error(source: &str, expected_code: &str) {
     );
 }
 
+fn assert_error_range(
+    source: &str,
+    expected_code: &str,
+    expected_line: usize,
+    expected_start_column: usize,
+    expected_end_column: usize,
+) {
+    let errors = analyze_source(source).expect_err("Expected semantic errors");
+
+    let error = errors
+        .iter()
+        .find(|error| error.code == expected_code)
+        .unwrap_or_else(|| panic!("Expected {expected_code}, received: {:?}", errors));
+
+    let range = error
+        .range
+        .as_ref()
+        .unwrap_or_else(|| panic!("Expected a source range for {expected_code}"));
+
+    assert_eq!(range.start.line, expected_line);
+    assert_eq!(range.start.column, expected_start_column);
+    assert_eq!(range.end.line, expected_line);
+    assert_eq!(range.end.column, expected_end_column);
+}
+
 #[test]
 fn undefined_variable_reports_sem001() {
     assert_error("show(missing_variable)", "SEM001");
@@ -150,4 +175,37 @@ fn return_outside_function_points_to_return_statement() {
         error.location.as_ref().map(|location| location.column),
         Some(1)
     );
+}
+
+// Source-range regression tests
+
+#[test]
+fn undefined_variable_has_exact_source_range() {
+    assert_error_range("show(missing_variable)", "SEM001", 1, 6, 22);
+}
+
+#[test]
+fn duplicate_constant_has_exact_identifier_range() {
+    let source = "const(MAX_SCORE, 100)\nconst(MAX_SCORE, 200)";
+
+    assert_error_range(source, "SEM002", 2, 7, 16);
+}
+
+#[test]
+fn constant_modification_has_exact_identifier_range() {
+    let source = "const(MAX_SCORE, 100)\nset(MAX_SCORE, 200)";
+
+    assert_error_range(source, "SEM004", 2, 5, 14);
+}
+
+#[test]
+fn undefined_array_assignment_has_exact_identifier_range() {
+    assert_error_range("set(items[0], 1)", "SEM001", 1, 5, 10);
+}
+
+#[test]
+fn duplicate_function_has_exact_identifier_range() {
+    let source = "define(greet)\nshow(\"Hello\")\nend\ndefine(greet)\nshow(\"Welcome\")\nend";
+
+    assert_error_range(source, "SEM006", 4, 8, 13);
 }
