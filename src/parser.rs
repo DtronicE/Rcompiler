@@ -287,6 +287,29 @@ impl<'a> Parser<'a> {
         ))
     }
 
+    fn expected_expression_error(&self) -> ParserError {
+        let current = self.current();
+        self.error(
+            "PAR009",
+            &format!(
+                "Expected an expression, found {}.",
+                Self::token_name(&current.token)
+            ),
+            "Provide a number, string, boolean, variable, array, function call, or parenthesized expression.",
+            &current.location,
+        )
+    }
+
+    fn trailing_comma_error(&self) -> ParserError {
+        let current = self.current();
+        self.error(
+            "PAR010",
+            "A trailing comma is not allowed here.",
+            "Remove the trailing comma or provide another item after it.",
+            &current.location,
+        )
+    }
+
     fn located(&self, expression: Expr, location: SourceLocation) -> Expr {
         Expr::Located {
             expression: Box::new(expression),
@@ -574,6 +597,10 @@ impl<'a> Parser<'a> {
         while self.check(&Token::Comma) {
             self.advance();
 
+            if self.check(&Token::RightParen) {
+                return Err(self.trailing_comma_error());
+            }
+
             let parameter_location = self.current().location.clone();
 
             let parameter = match self.advance().token {
@@ -630,6 +657,9 @@ impl<'a> Parser<'a> {
 
                 if self.check(&Token::Comma) {
                     self.advance();
+                    if self.check(&Token::RightParen) {
+                        return Err(self.trailing_comma_error());
+                    }
                 } else {
                     break;
                 }
@@ -820,6 +850,14 @@ impl<'a> Parser<'a> {
     }
 
     fn parse_primary(&mut self) -> Result<Expr, ParserError> {
+        if self.check(&Token::RightParen)
+            || self.check(&Token::RightBracket)
+            || self.check(&Token::Comma)
+            || self.check(&Token::Eof)
+        {
+            return Err(self.expected_expression_error());
+        }
+
         let spanned = self.advance();
         let location = spanned.location;
 
@@ -890,6 +928,9 @@ impl<'a> Parser<'a> {
 
                         if self.check(&Token::Comma) {
                             self.advance();
+                            if self.check(&Token::RightBracket) {
+                                return Err(self.trailing_comma_error());
+                            }
                         } else {
                             break;
                         }
@@ -911,11 +952,8 @@ impl<'a> Parser<'a> {
 
             token => {
                 return Err(self.error(
-                    "PAR001",
-                    &format!(
-                        "Unexpected {} where an expression was expected.",
-                        Self::token_name(&token)
-                    ),
+                    "PAR009",
+                    &format!("Expected an expression, found {}.", Self::token_name(&token)),
                     "Provide a number, string, boolean, variable, array, function call, or parenthesized expression.",
                     &location,
                 ));
