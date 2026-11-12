@@ -107,7 +107,7 @@ pub fn compile_with_diagnostics(source: &str) -> Result<Vec<Statement>, CompileD
     let statements =
         parser::parse_with_diagnostics(&tokens).map_err(CompileDiagnosticError::Syntax)?;
 
-    semantic::analyze(&statements).map_err(CompileDiagnosticError::Semantic)?;
+    semantic::analyze_with_source(&statements, source).map_err(CompileDiagnosticError::Semantic)?;
 
     Ok(statements)
 }
@@ -128,10 +128,8 @@ pub fn compile_file_with_diagnostics(
 ) -> Result<Vec<Statement>, CompileDiagnosticError> {
     let loaded = module_loader::load_file(path).map_err(CompileDiagnosticError::Module)?;
 
-    let mut semantic_statements = loaded.imports;
-    semantic_statements.extend(loaded.statements.clone());
-
-    semantic::analyze(&semantic_statements).map_err(CompileDiagnosticError::Semantic)?;
+    semantic::analyze_with_source_groups(&loaded.imports, &loaded.semantic_groups)
+        .map_err(CompileDiagnosticError::Semantic)?;
 
     Ok(loaded.statements)
 }

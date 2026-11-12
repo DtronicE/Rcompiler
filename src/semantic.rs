@@ -61,18 +61,24 @@ pub struct SemanticError {
     pub message: String,
     pub suggestion: String,
     pub location: Option<SourceLocation>,
+    pub source_line: Option<String>,
 }
 
 impl SemanticError {
     pub fn diagnostic(&self) -> Diagnostic {
-        Diagnostic::new(
+        let diagnostic = Diagnostic::new(
             self.code.clone(),
             self.category.clone(),
             DiagnosticSeverity::Error,
             self.message.clone(),
             self.suggestion.clone(),
             self.location.clone(),
-        )
+        );
+
+        match &self.source_line {
+            Some(source_line) => diagnostic.with_source_line(source_line.clone()),
+            None => diagnostic,
+        }
     }
 }
 
@@ -95,6 +101,7 @@ struct PendingFunction {
     parameters: Vec<String>,
     body: Vec<Statement>,
     location: Option<SourceLocation>,
+    source_lines: Vec<String>,
 }
 
 struct Analyzer {
@@ -102,6 +109,7 @@ struct Analyzer {
     imported_modules: HashSet<String>,
     pending_functions: Vec<PendingFunction>,
     errors: Vec<SemanticError>,
+    source_lines: Vec<String>,
 }
 
 impl Analyzer {
@@ -111,7 +119,18 @@ impl Analyzer {
             imported_modules: HashSet::new(),
             pending_functions: Vec::new(),
             errors: Vec::new(),
+            source_lines: Vec::new(),
         }
+    }
+
+    fn source_line(&self, location: &Option<SourceLocation>) -> Option<String> {
+        let line = location.as_ref()?.line;
+
+        if line == 0 {
+            return None;
+        }
+
+        self.source_lines.get(line - 1).cloned()
     }
 
     fn report(
@@ -121,6 +140,8 @@ impl Analyzer {
         suggestion: String,
         location: Option<SourceLocation>,
     ) {
+        let source_line = self.source_line(&location);
+
         self.errors.push(SemanticError {
             code: kind.code().to_string(),
             category: kind.category().to_string(),
@@ -128,6 +149,7 @@ impl Analyzer {
             message,
             suggestion,
             location,
+            source_line,
         });
     }
 
@@ -387,6 +409,7 @@ impl Analyzer {
                         parameters: parameters.clone(),
                         body: body.clone(),
                         location: statement_location,
+                        source_lines: self.source_lines.clone(),
                     });
                 }
             }
@@ -644,16 +667,27 @@ impl Analyzer {
     }
 }
 
-pub fn analyze(statements: &[Statement]) -> Result<(), Vec<SemanticError>> {
+fn analyze_groups(
+    imports: &[Statement],
+    groups: &[(Vec<Statement>, Vec<String>)],
+) -> Result<(), Vec<SemanticError>> {
     let mut analyzer = Analyzer::new();
     let mut global_scope = Scope::default();
 
-    analyzer.analyze_block(statements, &mut global_scope, false);
+    analyzer.source_lines.clear();
+    analyzer.analyze_block(imports, &mut global_scope, false);
+
+    for (statements, source_lines) in groups {
+        analyzer.source_lines = source_lines.clone();
+        analyzer.analyze_block(statements, &mut global_scope, false);
+    }
 
     let mut function_index = 0;
 
     while function_index < analyzer.pending_functions.len() {
         let function = analyzer.pending_functions[function_index].clone();
+
+        analyzer.source_lines = function.source_lines.clone();
 
         let mut function_scope = global_scope.clone();
 
@@ -683,4 +717,24 @@ pub fn analyze(statements: &[Statement]) -> Result<(), Vec<SemanticError>> {
     } else {
         Err(analyzer.errors)
     }
+}
+
+pub fn analyze(statements: &[Statement]) -> Result<(), Vec<SemanticError>> {
+    analyze_groups(&[], &[(statements.to_vec(), Vec::new())])
+}
+
+pub fn analyze_with_source(
+    statements: &[Statement],
+    source: &str,
+) -> Result<(), Vec<SemanticError>> {
+    let source_lines = source.lines().map(str::to_string).collect();
+
+    analyze_groups(&[], &[(statements.to_vec(), source_lines)])
+}
+
+pub fn analyze_with_source_groups(
+    imports: &[Statement],
+    groups: &[(Vec<Statement>, Vec<String>)],
+) -> Result<(), Vec<SemanticError>> {
+    analyze_groups(imports, groups)
 }

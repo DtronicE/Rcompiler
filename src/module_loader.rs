@@ -8,6 +8,7 @@ use crate::parser::{Expr, Statement, parse_with_diagnostics};
 pub struct LoadedProgram {
     pub imports: Vec<Statement>,
     pub statements: Vec<Statement>,
+    pub semantic_groups: Vec<(Vec<Statement>, Vec<String>)>,
 }
 
 pub fn load_file(path: impl AsRef<Path>) -> Result<LoadedProgram, String> {
@@ -20,19 +21,23 @@ pub fn load_file(path: impl AsRef<Path>) -> Result<LoadedProgram, String> {
         imported_names: HashSet::new(),
     };
 
-    let root = loader.load_module(path.as_ref(), None)?;
+    let (root, root_source_lines) = loader.load_module(path.as_ref(), None)?;
 
     let mut statements = Vec::new();
+    let mut semantic_groups = Vec::new();
 
-    for (_, module_statements) in loader.modules {
-        statements.extend(module_statements);
+    for (_, module_statements, source_lines) in loader.modules {
+        statements.extend(module_statements.clone());
+        semantic_groups.push((module_statements, source_lines));
     }
 
-    statements.extend(root);
+    statements.extend(root.clone());
+    semantic_groups.push((root, root_source_lines));
 
     Ok(LoadedProgram {
         imports: loader.imports,
         statements,
+        semantic_groups,
     })
 }
 
@@ -40,7 +45,7 @@ struct ModuleLoader {
     loaded: HashSet<PathBuf>,
     active: Vec<PathBuf>,
     module_paths: HashMap<String, PathBuf>,
-    modules: Vec<(String, Vec<Statement>)>,
+    modules: Vec<(String, Vec<Statement>, Vec<String>)>,
     imports: Vec<Statement>,
     imported_names: HashSet<String>,
 }
@@ -50,7 +55,7 @@ impl ModuleLoader {
         &mut self,
         path: &Path,
         module_name: Option<&str>,
-    ) -> Result<Vec<Statement>, String> {
+    ) -> Result<(Vec<Statement>, Vec<String>), String> {
         let canonical = fs::canonicalize(path)
             .map_err(|error| format!("Cannot open '{}': {}", path.display(), error))?;
 
@@ -62,7 +67,7 @@ impl ModuleLoader {
         }
 
         if self.loaded.contains(&canonical) {
-            return Ok(Vec::new());
+            return Ok((Vec::new(), Vec::new()));
         }
 
         if let Some(name) = module_name {
@@ -82,20 +87,22 @@ impl ModuleLoader {
 
         self.active.pop();
 
-        let statements = result?;
+        let result = result?;
 
         self.loaded.insert(canonical);
 
-        Ok(statements)
+        Ok(result)
     }
 
     fn load_module_contents(
         &mut self,
         path: &Path,
         module_name: Option<&str>,
-    ) -> Result<Vec<Statement>, String> {
+    ) -> Result<(Vec<Statement>, Vec<String>), String> {
         let source = fs::read_to_string(path)
             .map_err(|error| format!("Cannot read '{}': {}", path.display(), error))?;
+
+        let source_lines: Vec<String> = source.lines().map(str::to_string).collect();
 
         let tokens = tokenize_with_diagnostics(&source)
             .map_err(|error| format!("Lexical error in '{}': {}", path.display(), error))?;
@@ -151,10 +158,11 @@ impl ModuleLoader {
                 .map(|statement| qualify_statement(statement, name))
                 .collect();
 
-            self.modules.push((name.to_string(), qualified));
+            self.modules
+                .push((name.to_string(), qualified, source_lines.clone()));
         }
 
-        Ok(root_statements)
+        Ok((root_statements, source_lines))
     }
 }
 
@@ -360,7 +368,7 @@ fn qualify_expression(expression: Expr, module: &str) -> Expr {
         } => Expr::Logical {
             left: Box::new(qualify_expression(*left, module)),
             operator,
-            right,
+            right: Box::new(qualify_expression(*right, module)),
         },
 
         Expr::Not(expression) => Expr::Not(Box::new(qualify_expression(*expression, module))),

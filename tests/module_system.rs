@@ -196,13 +196,67 @@ end
     fs::remove_dir_all(project).ok();
 }
 
+#[test]
+fn semantic_diagnostic_uses_imported_module_source_line() {
+    let project = create_project();
+
+    write_file(
+        project.join("modules/math.sm"),
+        "define(greet)\n    show(missing)\nend\n",
+    );
+
+    let main = project.join("main.sm");
+
+    write_file(&main, "import math\n\nmath.greet()\n");
+
+    let result = compile_file_with_diagnostics(&main);
+
+    let errors = match result {
+        Err(CompileDiagnosticError::Semantic(errors)) => errors,
+        other => panic!(
+            "Expected a semantic error from the imported module, got: {:?}",
+            other
+        ),
+    };
+
+    assert!(!errors.is_empty());
+
+    let error = &errors[0];
+
+    assert_eq!(
+        error.source_line.as_deref(),
+        Some("    show(missing)"),
+        "Diagnostic should contain the source line from the imported module"
+    );
+
+    assert!(
+        error.location.is_some(),
+        "Diagnostic should preserve the source location"
+    );
+
+    let diagnostic = error.diagnostic().to_string();
+
+    assert!(
+        diagnostic.contains("show(missing)"),
+        "Formatted diagnostic should display the imported module's source line: {}",
+        diagnostic
+    );
+
+    assert!(
+        diagnostic.contains('^'),
+        "Formatted diagnostic should include a caret: {}",
+        diagnostic
+    );
+
+    fs::remove_dir_all(project).ok();
+}
+
 // Compiled artifact and module integration tests.
 
 #[test]
 fn compiled_artifact_preserves_transitive_imported_modules() {
     let project = create_project();
 
-    // Create a helper module.
     write_file(
         project.join("modules/helper.sm"),
         r#"
@@ -212,7 +266,6 @@ end
 "#,
     );
 
-    // Create a module that imports the helper.
     write_file(
         project.join("modules/math.sm"),
         r#"
@@ -224,7 +277,6 @@ end
 "#,
     );
 
-    // Create the root program.
     let main = project.join("main.sm");
 
     write_file(
@@ -236,13 +288,11 @@ math.start()
 "#,
     );
 
-    // Compile the complete program, including imported modules.
     let statements =
         compile_file_with_diagnostics(&main).expect("Program with modules should compile");
 
     assert!(!statements.is_empty());
 
-    // Serialize the compiled program into an artifact.
     let artifact = CompiledArtifact::new(statements);
 
     let json = artifact
@@ -253,23 +303,18 @@ math.start()
 
     write_file(&artifact_path, &json);
 
-    // Remove the original modules to verify that the artifact
-    // contains the compiled module functions itself.
     fs::remove_dir_all(project.join("modules"))
         .expect("Original module directory should be removable");
 
-    // Restore the artifact from disk.
     let saved_json =
         fs::read_to_string(&artifact_path).expect("Compiled artifact should be readable");
 
     let restored =
         CompiledArtifact::from_json(&saved_json).expect("Compiled artifact should deserialize");
 
-    // Execute without the original module files.
     let actions = evaluator::evaluate(&restored.statements)
         .expect("Compiled artifact should execute without source modules");
 
-    // Verify that the transitive imported function actually executed.
     let history = format!("{:?}", actions);
 
     assert!(
