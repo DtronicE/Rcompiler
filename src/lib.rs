@@ -7,7 +7,7 @@ pub mod parser;
 pub mod semantic;
 
 use std::fmt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use evaluator::GameAction;
 use parser::Statement;
@@ -16,6 +16,14 @@ use parser::Statement;
 pub enum CompileDiagnosticError {
     Lexical(lexer::LexicalError),
     Syntax(parser::ParserError),
+    LexicalFile {
+        path: PathBuf,
+        error: lexer::LexicalError,
+    },
+    SyntaxFile {
+        path: PathBuf,
+        error: parser::ParserError,
+    },
     Semantic(Vec<semantic::SemanticError>),
     Module(String),
 }
@@ -27,6 +35,17 @@ impl fmt::Display for CompileDiagnosticError {
         match self {
             CompileDiagnosticError::Lexical(error) => write!(formatter, "{}", error),
             CompileDiagnosticError::Syntax(error) => write!(formatter, "{}", error),
+
+            CompileDiagnosticError::LexicalFile { path, error } => {
+                writeln!(formatter, "File: {}", path.display())?;
+                write!(formatter, "{}", error)
+            }
+
+            CompileDiagnosticError::SyntaxFile { path, error } => {
+                writeln!(formatter, "File: {}", path.display())?;
+                write!(formatter, "{}", error)
+            }
+
             CompileDiagnosticError::Semantic(errors) => {
                 for (index, error) in errors.iter().enumerate() {
                     if index > 0 {
@@ -38,6 +57,7 @@ impl fmt::Display for CompileDiagnosticError {
 
                 Ok(())
             }
+
             CompileDiagnosticError::Module(message) => write!(formatter, "{}", message),
         }
     }
@@ -61,6 +81,7 @@ impl fmt::Display for CompileError {
             | CompileError::Module(message) => {
                 write!(formatter, "Compilation failed:\n{}", message)
             }
+
             CompileError::Semantic(errors) => {
                 writeln!(formatter, "Compilation failed:")?;
 
@@ -117,6 +138,12 @@ pub fn compile(source: &str) -> Result<Vec<Statement>, CompileError> {
     compile_with_diagnostics(source).map_err(|error| match error {
         CompileDiagnosticError::Lexical(error) => CompileError::Lexical(error.to_string()),
         CompileDiagnosticError::Syntax(error) => CompileError::Syntax(error.to_string()),
+        CompileDiagnosticError::LexicalFile { path, error } => {
+            CompileError::Lexical(format!("{}:\n{}", path.display(), error))
+        }
+        CompileDiagnosticError::SyntaxFile { path, error } => {
+            CompileError::Syntax(format!("{}:\n{}", path.display(), error))
+        }
         CompileDiagnosticError::Semantic(errors) => CompileError::Semantic(errors),
         CompileDiagnosticError::Module(message) => CompileError::Module(message),
     })
@@ -127,16 +154,18 @@ pub fn compile_file_with_diagnostics(
     path: impl AsRef<Path>,
 ) -> Result<Vec<Statement>, CompileDiagnosticError> {
     let loaded = module_loader::load_file_with_diagnostics(path).map_err(|error| match error {
-        module_loader::ModuleLoadError::Lexical { error, .. } => {
-            CompileDiagnosticError::Lexical(error)
+        module_loader::ModuleLoadError::Lexical { path, error } => {
+            CompileDiagnosticError::LexicalFile { path, error }
         }
-        module_loader::ModuleLoadError::Syntax { error, .. } => {
-            CompileDiagnosticError::Syntax(error)
+
+        module_loader::ModuleLoadError::Syntax { path, error } => {
+            CompileDiagnosticError::SyntaxFile { path, error }
         }
+
         module_loader::ModuleLoadError::Module(message) => CompileDiagnosticError::Module(message),
     })?;
 
-    semantic::analyze_with_source_groups(&loaded.imports, &loaded.semantic_groups)
+    semantic::analyze_with_named_source_groups(&loaded.imports, &loaded.semantic_groups)
         .map_err(CompileDiagnosticError::Semantic)?;
 
     Ok(loaded.statements)
@@ -147,6 +176,12 @@ pub fn compile_file(path: impl AsRef<Path>) -> Result<Vec<Statement>, CompileErr
     compile_file_with_diagnostics(path).map_err(|error| match error {
         CompileDiagnosticError::Lexical(error) => CompileError::Lexical(error.to_string()),
         CompileDiagnosticError::Syntax(error) => CompileError::Syntax(error.to_string()),
+        CompileDiagnosticError::LexicalFile { path, error } => {
+            CompileError::Lexical(format!("{}:\n{}", path.display(), error))
+        }
+        CompileDiagnosticError::SyntaxFile { path, error } => {
+            CompileError::Syntax(format!("{}:\n{}", path.display(), error))
+        }
         CompileDiagnosticError::Semantic(errors) => CompileError::Semantic(errors),
         CompileDiagnosticError::Module(message) => CompileError::Module(message),
     })

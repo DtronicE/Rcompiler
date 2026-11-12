@@ -18,6 +18,7 @@ pub struct Diagnostic {
     pub severity: DiagnosticSeverity,
     pub message: String,
     pub suggestion: String,
+    pub file: Option<String>,
     pub location: Option<SourceLocation>,
     pub source_line: Option<String>,
 }
@@ -37,9 +38,15 @@ impl Diagnostic {
             severity,
             message: message.into(),
             suggestion: suggestion.into(),
+            file: None,
             location,
             source_line: None,
         }
+    }
+
+    pub fn with_file(mut self, file: impl Into<String>) -> Self {
+        self.file = Some(file.into());
+        self
     }
 
     pub fn with_source_line(mut self, source_line: impl Into<String>) -> Self {
@@ -51,6 +58,10 @@ impl Diagnostic {
 impl fmt::Display for Diagnostic {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         writeln!(formatter, "{} | {}", self.code, self.category)?;
+
+        if let Some(file) = &self.file {
+            writeln!(formatter, " --> {}", file)?;
+        }
 
         match &self.location {
             Some(location) => {

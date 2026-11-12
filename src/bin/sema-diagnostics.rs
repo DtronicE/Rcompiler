@@ -16,6 +16,7 @@ struct DiagnosticRecord {
     severity: String,
     message: String,
     suggestion: String,
+    file: Option<String>,
     location: Option<SourceLocation>,
     source_line: Option<String>,
 }
@@ -32,6 +33,7 @@ impl From<Diagnostic> for DiagnosticRecord {
             severity: severity.to_string(),
             message: diagnostic.message,
             suggestion: diagnostic.suggestion,
+            file: diagnostic.file,
             location: diagnostic.location,
             source_line: diagnostic.source_line,
         }
@@ -63,8 +65,21 @@ fn collect_diagnostics(error: CompileDiagnosticError) -> Vec<DiagnosticRecord> {
             vec![DiagnosticRecord::from(lexical_diagnostic(&error))]
         }
 
+        CompileDiagnosticError::LexicalFile { path, error } => {
+            let diagnostic =
+                lexical_diagnostic(&error).with_file(path.to_string_lossy().to_string());
+
+            vec![DiagnosticRecord::from(diagnostic)]
+        }
+
         CompileDiagnosticError::Syntax(error) => {
             vec![DiagnosticRecord::from(Diagnostic::from(&error))]
+        }
+
+        CompileDiagnosticError::SyntaxFile { path, error } => {
+            let diagnostic = Diagnostic::from(&error).with_file(path.to_string_lossy().to_string());
+
+            vec![DiagnosticRecord::from(diagnostic)]
         }
 
         CompileDiagnosticError::Semantic(errors) => errors
@@ -79,6 +94,7 @@ fn collect_diagnostics(error: CompileDiagnosticError) -> Vec<DiagnosticRecord> {
                 severity: "error".to_string(),
                 message,
                 suggestion: "Check the imported module name and its file location.".to_string(),
+                file: None,
                 location: None,
                 source_line: None,
             }]
@@ -117,6 +133,7 @@ fn main() -> ExitCode {
                 severity: "error".to_string(),
                 message: "No source file was provided.".to_string(),
                 suggestion: "Provide a .sm source file.".to_string(),
+                file: None,
                 location: None,
                 source_line: None,
             }],
@@ -134,6 +151,7 @@ fn main() -> ExitCode {
                 severity: "error".to_string(),
                 message: "Too many arguments.".to_string(),
                 suggestion: "Provide exactly one source file.".to_string(),
+                file: None,
                 location: None,
                 source_line: None,
             }],
@@ -153,6 +171,7 @@ fn main() -> ExitCode {
                 severity: "error".to_string(),
                 message: "Expected a .sm source file.".to_string(),
                 suggestion: "Select a SEMA source file.".to_string(),
+                file: None,
                 location: None,
                 source_line: None,
             }],

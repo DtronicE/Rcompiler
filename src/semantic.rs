@@ -2,6 +2,7 @@ use std::collections::{HashMap, HashSet};
 
 use crate::diagnostics::{Diagnostic, DiagnosticSeverity};
 use crate::lexer::SourceLocation;
+use crate::module_loader::SemanticSourceGroup;
 use crate::parser::{Expr, Statement};
 
 #[derive(Debug, Clone, PartialEq)]
@@ -60,13 +61,14 @@ pub struct SemanticError {
     pub category: String,
     pub message: String,
     pub suggestion: String,
+    pub file: Option<String>,
     pub location: Option<SourceLocation>,
     pub source_line: Option<String>,
 }
 
 impl SemanticError {
     pub fn diagnostic(&self) -> Diagnostic {
-        let diagnostic = Diagnostic::new(
+        let mut diagnostic = Diagnostic::new(
             self.code.clone(),
             self.category.clone(),
             DiagnosticSeverity::Error,
@@ -74,6 +76,10 @@ impl SemanticError {
             self.suggestion.clone(),
             self.location.clone(),
         );
+
+        if let Some(file) = &self.file {
+            diagnostic = diagnostic.with_file(file.clone());
+        }
 
         match &self.source_line {
             Some(source_line) => diagnostic.with_source_line(source_line.clone()),
@@ -102,6 +108,7 @@ struct PendingFunction {
     body: Vec<Statement>,
     location: Option<SourceLocation>,
     source_lines: Vec<String>,
+    file: Option<String>,
 }
 
 struct Analyzer {
@@ -110,6 +117,7 @@ struct Analyzer {
     pending_functions: Vec<PendingFunction>,
     errors: Vec<SemanticError>,
     source_lines: Vec<String>,
+    current_file: Option<String>,
 }
 
 impl Analyzer {
@@ -120,6 +128,7 @@ impl Analyzer {
             pending_functions: Vec::new(),
             errors: Vec::new(),
             source_lines: Vec::new(),
+            current_file: None,
         }
     }
 
@@ -148,6 +157,7 @@ impl Analyzer {
             kind,
             message,
             suggestion,
+            file: self.current_file.clone(),
             location,
             source_line,
         });
@@ -410,6 +420,7 @@ impl Analyzer {
                         body: body.clone(),
                         location: statement_location,
                         source_lines: self.source_lines.clone(),
+                        file: self.current_file.clone(),
                     });
                 }
             }
@@ -669,16 +680,18 @@ impl Analyzer {
 
 fn analyze_groups(
     imports: &[Statement],
-    groups: &[(Vec<Statement>, Vec<String>)],
+    groups: &[(Vec<Statement>, Vec<String>, Option<String>)],
 ) -> Result<(), Vec<SemanticError>> {
     let mut analyzer = Analyzer::new();
     let mut global_scope = Scope::default();
 
     analyzer.source_lines.clear();
+    analyzer.current_file = None;
     analyzer.analyze_block(imports, &mut global_scope, false);
 
-    for (statements, source_lines) in groups {
+    for (statements, source_lines, file) in groups {
         analyzer.source_lines = source_lines.clone();
+        analyzer.current_file = file.clone();
         analyzer.analyze_block(statements, &mut global_scope, false);
     }
 
@@ -688,6 +701,7 @@ fn analyze_groups(
         let function = analyzer.pending_functions[function_index].clone();
 
         analyzer.source_lines = function.source_lines.clone();
+        analyzer.current_file = function.file.clone();
 
         let mut function_scope = global_scope.clone();
 
@@ -720,7 +734,7 @@ fn analyze_groups(
 }
 
 pub fn analyze(statements: &[Statement]) -> Result<(), Vec<SemanticError>> {
-    analyze_groups(&[], &[(statements.to_vec(), Vec::new())])
+    analyze_groups(&[], &[(statements.to_vec(), Vec::new(), None)])
 }
 
 pub fn analyze_with_source(
@@ -729,12 +743,35 @@ pub fn analyze_with_source(
 ) -> Result<(), Vec<SemanticError>> {
     let source_lines = source.lines().map(str::to_string).collect();
 
-    analyze_groups(&[], &[(statements.to_vec(), source_lines)])
+    analyze_groups(&[], &[(statements.to_vec(), source_lines, None)])
 }
 
 pub fn analyze_with_source_groups(
     imports: &[Statement],
     groups: &[(Vec<Statement>, Vec<String>)],
 ) -> Result<(), Vec<SemanticError>> {
-    analyze_groups(imports, groups)
+    let groups_with_files: Vec<_> = groups
+        .iter()
+        .map(|(statements, source_lines)| (statements.clone(), source_lines.clone(), None))
+        .collect();
+
+    analyze_groups(imports, &groups_with_files)
+}
+
+pub fn analyze_with_named_source_groups(
+    imports: &[Statement],
+    groups: &[SemanticSourceGroup],
+) -> Result<(), Vec<SemanticError>> {
+    let groups_with_files: Vec<_> = groups
+        .iter()
+        .map(|group| {
+            (
+                group.statements.clone(),
+                group.source_lines.clone(),
+                Some(group.path.display().to_string()),
+            )
+        })
+        .collect();
+
+    analyze_groups(imports, &groups_with_files)
 }

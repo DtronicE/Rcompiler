@@ -6,10 +6,16 @@ use std::path::{Path, PathBuf};
 use crate::lexer::{LexicalError, tokenize_with_diagnostics};
 use crate::parser::{Expr, ParserError, Statement, parse_with_diagnostics};
 
+pub struct SemanticSourceGroup {
+    pub path: PathBuf,
+    pub statements: Vec<Statement>,
+    pub source_lines: Vec<String>,
+}
+
 pub struct LoadedProgram {
     pub imports: Vec<Statement>,
     pub statements: Vec<Statement>,
-    pub semantic_groups: Vec<(Vec<Statement>, Vec<String>)>,
+    pub semantic_groups: Vec<SemanticSourceGroup>,
 }
 
 #[derive(Debug)]
@@ -56,18 +62,28 @@ pub fn load_file_with_diagnostics(
         imported_names: HashSet::new(),
     };
 
-    let (root, root_source_lines) = loader.load_module(path.as_ref(), None)?;
+    let (root, root_source_lines, root_path) = loader.load_module(path.as_ref(), None)?;
 
     let mut statements = Vec::new();
     let mut semantic_groups = Vec::new();
 
-    for (_, module_statements, source_lines) in loader.modules {
+    for (_, module_statements, source_lines, module_path) in loader.modules {
         statements.extend(module_statements.clone());
-        semantic_groups.push((module_statements, source_lines));
+
+        semantic_groups.push(SemanticSourceGroup {
+            path: module_path,
+            statements: module_statements,
+            source_lines,
+        });
     }
 
     statements.extend(root.clone());
-    semantic_groups.push((root, root_source_lines));
+
+    semantic_groups.push(SemanticSourceGroup {
+        path: root_path,
+        statements: root,
+        source_lines: root_source_lines,
+    });
 
     Ok(LoadedProgram {
         imports: loader.imports,
@@ -80,7 +96,7 @@ struct ModuleLoader {
     loaded: HashSet<PathBuf>,
     active: Vec<PathBuf>,
     module_paths: HashMap<String, PathBuf>,
-    modules: Vec<(String, Vec<Statement>, Vec<String>)>,
+    modules: Vec<(String, Vec<Statement>, Vec<String>, PathBuf)>,
     imports: Vec<Statement>,
     imported_names: HashSet<String>,
 }
@@ -90,7 +106,7 @@ impl ModuleLoader {
         &mut self,
         path: &Path,
         module_name: Option<&str>,
-    ) -> Result<(Vec<Statement>, Vec<String>), ModuleLoadError> {
+    ) -> Result<(Vec<Statement>, Vec<String>, PathBuf), ModuleLoadError> {
         let canonical = fs::canonicalize(path).map_err(|error| {
             ModuleLoadError::Module(format!("Cannot open '{}': {}", path.display(), error))
         })?;
@@ -103,7 +119,7 @@ impl ModuleLoader {
         }
 
         if self.loaded.contains(&canonical) {
-            return Ok((Vec::new(), Vec::new()));
+            return Ok((Vec::new(), Vec::new(), canonical));
         }
 
         if let Some(name) = module_name {
@@ -126,11 +142,11 @@ impl ModuleLoader {
 
         self.active.pop();
 
-        let result = result?;
+        let (statements, source_lines) = result?;
 
-        self.loaded.insert(canonical);
+        self.loaded.insert(canonical.clone());
 
-        Ok(result)
+        Ok((statements, source_lines, canonical))
     }
 
     fn load_module_contents(
@@ -203,8 +219,12 @@ impl ModuleLoader {
                 .map(|statement| qualify_statement(statement, name))
                 .collect();
 
-            self.modules
-                .push((name.to_string(), qualified, source_lines.clone()));
+            self.modules.push((
+                name.to_string(),
+                qualified,
+                source_lines.clone(),
+                path.to_path_buf(),
+            ));
         }
 
         Ok((root_statements, source_lines))
