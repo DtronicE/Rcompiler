@@ -32,35 +32,17 @@ fn undefined_variable_reports_sem001() {
 
 #[test]
 fn duplicate_constant_reports_sem002() {
-    assert_error(
-        r#"
-        const(MAX_SCORE, 100)
-        const(MAX_SCORE, 200)
-        "#,
-        "SEM002",
-    );
+    assert_error("const(MAX_SCORE, 100)\nconst(MAX_SCORE, 200)", "SEM002");
 }
 
 #[test]
 fn constant_name_conflict_reports_sem003() {
-    assert_error(
-        r#"
-        set(MAX_SCORE, 50)
-        const(MAX_SCORE, 100)
-        "#,
-        "SEM003",
-    );
+    assert_error("set(MAX_SCORE, 50)\nconst(MAX_SCORE, 100)", "SEM003");
 }
 
 #[test]
 fn constant_modification_reports_sem004() {
-    assert_error(
-        r#"
-        const(MAX_SCORE, 100)
-        set(MAX_SCORE, 200)
-        "#,
-        "SEM004",
-    );
+    assert_error("const(MAX_SCORE, 100)\nset(MAX_SCORE, 200)", "SEM004");
 }
 
 #[test]
@@ -71,15 +53,7 @@ fn undefined_function_reports_sem005() {
 #[test]
 fn duplicate_function_reports_sem006() {
     assert_error(
-        r#"
-        define(greet)
-            show("Hello")
-        end
-
-        define(greet)
-            show("Welcome")
-        end
-        "#,
+        "define(greet)\nshow(\"Hello\")\nend\ndefine(greet)\nshow(\"Welcome\")\nend",
         "SEM006",
     );
 }
@@ -87,13 +61,7 @@ fn duplicate_function_reports_sem006() {
 #[test]
 fn wrong_function_argument_count_reports_sem007() {
     assert_error(
-        r#"
-        define(add, a, b)
-            return(a + b)
-        end
-
-        set(result, add(10))
-        "#,
+        "define(add, a, b)\nreturn(a + b)\nend\nset(result, add(10))",
         "SEM007",
     );
 }
@@ -111,23 +79,14 @@ fn invalid_builtin_usage_reports_sem009() {
 #[test]
 fn constant_declaration_inside_function_reports_sem010() {
     assert_error(
-        r#"
-        define(test)
-            const(LOCAL_VALUE, 100)
-        end
-
-        test()
-        "#,
+        "define(test)\nconst(LOCAL_VALUE, 100)\nend\ntest()",
         "SEM010",
     );
 }
 
 #[test]
 fn multiple_semantic_errors_are_accumulated() {
-    let source = r#"
-        show(first_missing)
-        show(second_missing)
-    "#;
+    let source = "show(first_missing)\nshow(second_missing)";
 
     let errors =
         analyze_source(source).expect_err("Undefined variables should produce semantic errors");
@@ -142,5 +101,53 @@ fn multiple_semantic_errors_are_accumulated() {
         errors.iter().all(|error| error.code == "SEM001"),
         "Expected SEM001 for both errors, received: {:?}",
         errors
+    );
+}
+
+#[test]
+fn duplicate_constant_points_to_second_declaration() {
+    let source = "const(MAX_SCORE, 100)\nconst(MAX_SCORE, 200)";
+    let errors = analyze_source(source).expect_err("Duplicate constant should fail");
+
+    let error = errors
+        .iter()
+        .find(|error| error.code == "SEM002")
+        .expect("Expected SEM002");
+
+    assert_eq!(
+        error.location.as_ref().map(|location| location.line),
+        Some(2)
+    );
+}
+
+#[test]
+fn constant_modification_points_to_assignment() {
+    let source = "const(MAX_SCORE, 100)\nset(MAX_SCORE, 200)";
+    let errors = analyze_source(source).expect_err("Constant modification should fail");
+
+    let error = errors
+        .iter()
+        .find(|error| error.code == "SEM004")
+        .expect("Expected SEM004");
+
+    assert_eq!(
+        error.location.as_ref().map(|location| location.line),
+        Some(2)
+    );
+}
+
+#[test]
+fn return_outside_function_points_to_return_statement() {
+    let source = "return(100)";
+    let errors = analyze_source(source).expect_err("Return outside function should fail");
+
+    let error = errors
+        .iter()
+        .find(|error| error.code == "SEM008")
+        .expect("Expected SEM008");
+
+    assert_eq!(
+        error.location.as_ref().map(|location| location.column),
+        Some(1)
     );
 }

@@ -397,12 +397,12 @@ impl Analyzer {
 
             Statement::Return(expression) => {
                 if !inside_function {
-                    self.report_at_expression(
+                    self.report(
                         SemanticErrorKind::ReturnOutsideFunction,
                         "Return statements can only be used inside functions.".to_string(),
                         "Move this return statement inside a function declared with define()."
                             .to_string(),
-                        expression,
+                        statement_location,
                     );
                 }
 
