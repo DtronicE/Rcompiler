@@ -126,7 +126,15 @@ pub fn compile(source: &str) -> Result<Vec<Statement>, CompileError> {
 pub fn compile_file_with_diagnostics(
     path: impl AsRef<Path>,
 ) -> Result<Vec<Statement>, CompileDiagnosticError> {
-    let loaded = module_loader::load_file(path).map_err(CompileDiagnosticError::Module)?;
+    let loaded = module_loader::load_file_with_diagnostics(path).map_err(|error| match error {
+        module_loader::ModuleLoadError::Lexical { error, .. } => {
+            CompileDiagnosticError::Lexical(error)
+        }
+        module_loader::ModuleLoadError::Syntax { error, .. } => {
+            CompileDiagnosticError::Syntax(error)
+        }
+        module_loader::ModuleLoadError::Module(message) => CompileDiagnosticError::Module(message),
+    })?;
 
     semantic::analyze_with_source_groups(&loaded.imports, &loaded.semantic_groups)
         .map_err(CompileDiagnosticError::Semantic)?;

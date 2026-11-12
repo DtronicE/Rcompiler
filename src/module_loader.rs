@@ -1,9 +1,10 @@
 use std::collections::{HashMap, HashSet};
+use std::fmt;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use crate::lexer::tokenize_with_diagnostics;
-use crate::parser::{Expr, Statement, parse_with_diagnostics};
+use crate::lexer::{LexicalError, tokenize_with_diagnostics};
+use crate::parser::{Expr, ParserError, Statement, parse_with_diagnostics};
 
 pub struct LoadedProgram {
     pub imports: Vec<Statement>,
@@ -11,7 +12,41 @@ pub struct LoadedProgram {
     pub semantic_groups: Vec<(Vec<Statement>, Vec<String>)>,
 }
 
+#[derive(Debug)]
+pub enum ModuleLoadError {
+    Lexical { path: PathBuf, error: LexicalError },
+    Syntax { path: PathBuf, error: ParserError },
+    Module(String),
+}
+
+impl fmt::Display for ModuleLoadError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Lexical { path, error } => {
+                write!(
+                    formatter,
+                    "Lexical error in '{}': {}",
+                    path.display(),
+                    error
+                )
+            }
+            Self::Syntax { path, error } => {
+                write!(formatter, "Syntax error in '{}': {}", path.display(), error)
+            }
+            Self::Module(message) => write!(formatter, "{}", message),
+        }
+    }
+}
+
+impl std::error::Error for ModuleLoadError {}
+
 pub fn load_file(path: impl AsRef<Path>) -> Result<LoadedProgram, String> {
+    load_file_with_diagnostics(path).map_err(|error| error.to_string())
+}
+
+pub fn load_file_with_diagnostics(
+    path: impl AsRef<Path>,
+) -> Result<LoadedProgram, ModuleLoadError> {
     let mut loader = ModuleLoader {
         loaded: HashSet::new(),
         active: Vec::new(),
@@ -55,15 +90,16 @@ impl ModuleLoader {
         &mut self,
         path: &Path,
         module_name: Option<&str>,
-    ) -> Result<(Vec<Statement>, Vec<String>), String> {
-        let canonical = fs::canonicalize(path)
-            .map_err(|error| format!("Cannot open '{}': {}", path.display(), error))?;
+    ) -> Result<(Vec<Statement>, Vec<String>), ModuleLoadError> {
+        let canonical = fs::canonicalize(path).map_err(|error| {
+            ModuleLoadError::Module(format!("Cannot open '{}': {}", path.display(), error))
+        })?;
 
         if self.active.contains(&canonical) {
-            return Err(format!(
+            return Err(ModuleLoadError::Module(format!(
                 "Circular module dependency detected at '{}'",
                 canonical.display()
-            ));
+            )));
         }
 
         if self.loaded.contains(&canonical) {
@@ -73,7 +109,10 @@ impl ModuleLoader {
         if let Some(name) = module_name {
             if let Some(existing) = self.module_paths.get(name) {
                 if existing != &canonical {
-                    return Err(format!("Module name '{}' refers to multiple files", name));
+                    return Err(ModuleLoadError::Module(format!(
+                        "Module name '{}' refers to multiple files",
+                        name
+                    )));
                 }
             } else {
                 self.module_paths
@@ -98,17 +137,23 @@ impl ModuleLoader {
         &mut self,
         path: &Path,
         module_name: Option<&str>,
-    ) -> Result<(Vec<Statement>, Vec<String>), String> {
-        let source = fs::read_to_string(path)
-            .map_err(|error| format!("Cannot read '{}': {}", path.display(), error))?;
+    ) -> Result<(Vec<Statement>, Vec<String>), ModuleLoadError> {
+        let source = fs::read_to_string(path).map_err(|error| {
+            ModuleLoadError::Module(format!("Cannot read '{}': {}", path.display(), error))
+        })?;
 
         let source_lines: Vec<String> = source.lines().map(str::to_string).collect();
 
-        let tokens = tokenize_with_diagnostics(&source)
-            .map_err(|error| format!("Lexical error in '{}': {}", path.display(), error))?;
+        let tokens =
+            tokenize_with_diagnostics(&source).map_err(|error| ModuleLoadError::Lexical {
+                path: path.to_path_buf(),
+                error,
+            })?;
 
-        let parsed = parse_with_diagnostics(&tokens)
-            .map_err(|error| format!("Syntax error in '{}': {}", path.display(), error))?;
+        let parsed = parse_with_diagnostics(&tokens).map_err(|error| ModuleLoadError::Syntax {
+            path: path.to_path_buf(),
+            error,
+        })?;
 
         let mut dependencies = Vec::new();
         let mut functions = Vec::new();
@@ -131,10 +176,10 @@ impl ModuleLoader {
             }
 
             if let Some(name) = module_name {
-                return Err(format!(
+                return Err(ModuleLoadError::Module(format!(
                     "Module '{}' may contain only imports and function definitions",
                     name
-                ));
+                )));
             }
 
             root_statements.push(statement);
@@ -182,9 +227,12 @@ fn is_function_definition(statement: &Statement) -> bool {
     }
 }
 
-fn resolve_module(importer: &Path, module: &str) -> Result<PathBuf, String> {
+fn resolve_module(importer: &Path, module: &str) -> Result<PathBuf, ModuleLoadError> {
     if !is_valid_module_name(module) {
-        return Err(format!("Invalid module name '{}'", module));
+        return Err(ModuleLoadError::Module(format!(
+            "Invalid module name '{}'",
+            module
+        )));
     }
 
     let parent = importer.parent().unwrap_or_else(|| Path::new("."));
@@ -201,12 +249,12 @@ fn resolve_module(importer: &Path, module: &str) -> Result<PathBuf, String> {
         return Ok(modules_directory);
     }
 
-    Err(format!(
+    Err(ModuleLoadError::Module(format!(
         "Module '{}' was not found. Searched '{}' and '{}'",
         module,
         sibling.display(),
         modules_directory.display()
-    ))
+    )))
 }
 
 fn is_valid_module_name(name: &str) -> bool {
