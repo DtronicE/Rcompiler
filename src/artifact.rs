@@ -7,6 +7,7 @@ use crate::parser::Statement;
 pub const ARTIFACT_FORMAT_VERSION: u32 = 1;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct CompiledArtifact {
     pub format_version: u32,
     pub statements: Vec<Statement>,

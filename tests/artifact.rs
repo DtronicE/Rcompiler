@@ -53,6 +53,22 @@ fn compiled_artifact_rejects_unsupported_format_versions() {
 }
 
 #[test]
+fn compiled_artifact_rejects_unknown_top_level_fields() {
+    let json = r#"{
+        "format_version": 1,
+        "statements": [],
+        "unexpected_metadata": true
+    }"#;
+
+    let result = CompiledArtifact::from_json(json);
+
+    assert!(
+        matches!(result, Err(ArtifactError::InvalidJson(_))),
+        "Unknown artifact fields must not be silently accepted"
+    );
+}
+
+#[test]
 fn source_and_compiled_artifact_produce_identical_execution_histories() {
     let source = r#"
         set(score, 100)
