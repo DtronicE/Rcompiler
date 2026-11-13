@@ -16,7 +16,24 @@ pub struct ExecutionEvent {
     pub location: Option<SourceLocation>,
 }
 
-/// Ordered execution history and runtime state snapshots for one program run.
+/// Identifies an event or snapshot in the unified execution timeline.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TimelineEntryKind {
+    Event { event_sequence: usize },
+    Snapshot { snapshot_sequence: usize },
+}
+
+/// One ordered entry in the unified execution timeline.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TimelineEntry {
+    /// One-based position in the unified timeline.
+    pub sequence: usize,
+
+    /// The event or snapshot represented by this entry.
+    pub kind: TimelineEntryKind,
+}
+
+/// Ordered runtime events, state snapshots, and their unified timeline.
 #[derive(Debug, Clone, Default)]
 pub struct ExecutionTrace {
     /// Ordered runtime events.
@@ -24,6 +41,9 @@ pub struct ExecutionTrace {
 
     /// Runtime state captured during execution.
     pub snapshots: Vec<RuntimeSnapshot>,
+
+    /// Unified ordering of events and snapshots.
+    pub timeline: Vec<TimelineEntry>,
 }
 
 impl ExecutionTrace {
@@ -39,15 +59,63 @@ impl ExecutionTrace {
     pub fn snapshot_count(&self) -> usize {
         self.snapshots.len()
     }
+
+    /// Returns the number of entries in the unified timeline.
+    pub fn timeline_len(&self) -> usize {
+        self.timeline.len()
+    }
 }
 
-/// Executes a program and returns its ordered events and runtime snapshots.
+/// Builds a unified timeline from events and snapshots.
 ///
-/// Both are collected by the existing evaluator during actual execution.
+/// A snapshot's `after_event_sequence` identifies the number of events
+/// that had already occurred when the evaluator captured it.
+///
+/// Snapshots sharing the same event position retain their original
+/// snapshot sequence.
+fn build_timeline(events: &[ExecutionEvent], snapshots: &[RuntimeSnapshot]) -> Vec<TimelineEntry> {
+    let mut timeline = Vec::with_capacity(events.len() + snapshots.len());
+    let mut snapshot_index = 0;
+
+    for event_count in 0..=events.len() {
+        while snapshot_index < snapshots.len()
+            && snapshots[snapshot_index].after_event_sequence == event_count
+        {
+            timeline.push(TimelineEntry {
+                sequence: timeline.len() + 1,
+                kind: TimelineEntryKind::Snapshot {
+                    snapshot_sequence: snapshots[snapshot_index].sequence,
+                },
+            });
+
+            snapshot_index += 1;
+        }
+
+        if event_count < events.len() {
+            timeline.push(TimelineEntry {
+                sequence: timeline.len() + 1,
+                kind: TimelineEntryKind::Event {
+                    event_sequence: event_count + 1,
+                },
+            });
+        }
+    }
+
+    debug_assert_eq!(
+        snapshot_index,
+        snapshots.len(),
+        "Every runtime snapshot must be placed in the execution timeline"
+    );
+
+    timeline
+}
+
+/// Executes a program and returns its ordered events, runtime snapshots,
+/// and unified execution timeline.
 pub fn evaluate_with_trace(statements: &[Statement]) -> Result<ExecutionTrace, RuntimeError> {
     let (actions, snapshots) = evaluator::evaluate_with_runtime_snapshots(statements)?;
 
-    let events = actions
+    let events: Vec<ExecutionEvent> = actions
         .into_iter()
         .enumerate()
         .map(|(index, action)| {
@@ -64,5 +132,11 @@ pub fn evaluate_with_trace(statements: &[Statement]) -> Result<ExecutionTrace, R
         })
         .collect();
 
-    Ok(ExecutionTrace { events, snapshots })
+    let timeline = build_timeline(&events, &snapshots);
+
+    Ok(ExecutionTrace {
+        events,
+        snapshots,
+        timeline,
+    })
 }

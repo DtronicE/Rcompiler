@@ -8,7 +8,6 @@ use crate::snapshot::{ExecutionScope, RuntimeSnapshot};
 const MAX_EXECUTION_STEPS: usize = 100_000;
 const MAX_CALL_DEPTH: usize = 100;
 
-/// A typed runtime execution error with its original source location.
 #[derive(Debug, Clone, PartialEq)]
 pub struct RuntimeError {
     pub message: String,
@@ -27,7 +26,6 @@ impl RuntimeError {
         if self.location.is_none() {
             self.location = location.cloned();
         }
-
         self
     }
 
@@ -192,16 +190,18 @@ fn attach_locations(actions: &mut [GameAction], start: usize, location: Option<&
     }
 }
 
-/// Captures a copy of the current runtime state.
+/// Captures the actual runtime state and the event position at capture time.
 fn capture_snapshot(
     snapshots: &mut Vec<RuntimeSnapshot>,
     variables: &HashMap<String, Value>,
     constants: &HashSet<String>,
     scope: &ExecutionScope,
     location: Option<SourceLocation>,
+    after_event_sequence: usize,
 ) {
     snapshots.push(RuntimeSnapshot {
         sequence: snapshots.len() + 1,
+        after_event_sequence,
         variables: variables.clone(),
         constants: constants.clone(),
         scope: scope.clone(),
@@ -209,9 +209,6 @@ fn capture_snapshot(
     });
 }
 
-/// Executes a program using the shared evaluator.
-///
-/// Snapshot collection is explicitly enabled or disabled by the caller.
 fn execute_program(
     statements: &[Statement],
     collect_snapshots: bool,
@@ -241,21 +238,18 @@ fn execute_program(
     Ok((actions, snapshots))
 }
 
-/// Executes statements and returns runtime actions and state snapshots.
 pub fn evaluate_with_runtime_snapshots(
     statements: &[Statement],
 ) -> Result<(Vec<GameAction>, Vec<RuntimeSnapshot>), RuntimeError> {
     execute_program(statements, true)
 }
 
-/// Executes compiled statements without collecting runtime snapshots.
 pub fn evaluate_with_runtime_errors(
     statements: &[Statement],
 ) -> Result<Vec<GameAction>, RuntimeError> {
     execute_program(statements, false).map(|(actions, _)| actions)
 }
 
-/// Executes statements using the legacy String-based error API.
 pub fn evaluate(statements: &[Statement]) -> Result<Vec<GameAction>, String> {
     evaluate_with_runtime_errors(statements).map_err(|error| error.to_string())
 }
@@ -430,7 +424,6 @@ fn execute_statements(
                     match array {
                         Value::Array(elements) => {
                             let length = elements.len();
-
                             let element = elements.get_mut(index).ok_or_else(|| {
                                 format!(
                                     "Array index {} is out of bounds for '{}' with {} element(s)",
@@ -630,6 +623,7 @@ fn execute_statements(
                                 constants,
                                 scope,
                                 location.clone(),
+                                actions.len(),
                             );
                         }
 
@@ -648,7 +642,6 @@ fn execute_statements(
 
                         if let ExecutionFlow::Return(value) = flow {
                             actions.push(GameAction::LoopEnded { completed: false });
-
                             return Ok(ExecutionFlow::Return(value));
                         }
                     }
@@ -700,6 +693,7 @@ fn execute_statements(
                                 constants,
                                 scope,
                                 location.clone(),
+                                actions.len(),
                             );
                         }
 
@@ -718,7 +712,6 @@ fn execute_statements(
 
                         if let ExecutionFlow::Return(value) = flow {
                             actions.push(GameAction::WhileEnded { completed: false });
-
                             return Ok(ExecutionFlow::Return(value));
                         }
                     }
@@ -792,7 +785,6 @@ fn execute_statements(
                         match array {
                             Value::Array(elements) => {
                                 elements.push(value);
-
                                 actions.push(GameAction::VariableUpdated {
                                     name: array_name.clone(),
                                     value: array.clone(),
@@ -861,15 +853,10 @@ fn execute_statements(
                         match array {
                             Value::Array(elements) => {
                                 if index >= elements.len() {
-                                    return Err(
-                                        format!(
-                                            "Array index {} is out of bounds for '{}' with {} element(s)",
-                                            index,
-                                            array_name,
-                                            elements.len()
-                                        )
-                                        .into(),
-                                    );
+                                    return Err(format!(
+                                        "Array index {} is out of bounds for '{}' with {} element(s)",
+                                        index, array_name, elements.len()
+                                    ).into());
                                 }
 
                                 elements.remove(index);
@@ -943,7 +930,14 @@ fn execute_statements(
         };
 
         if collect_snapshots {
-            capture_snapshot(snapshots, variables, constants, scope, location);
+            capture_snapshot(
+                snapshots,
+                variables,
+                constants,
+                scope,
+                location,
+                actions.len(),
+            );
         }
 
         match flow {
@@ -1047,13 +1041,11 @@ fn execute_function_call(
 
     let returned_value = match flow {
         ExecutionFlow::Continue => None,
-
         ExecutionFlow::Return(value) => {
             actions.push(GameAction::FunctionReturned {
                 name: name.to_string(),
                 value: value.clone(),
             });
-
             Some(value)
         }
     };
@@ -1097,9 +1089,7 @@ fn evaluate_expression(
         .map_err(|error| error.with_location_if_missing(Some(location)).into()),
 
         Expr::Number(number) => Ok(Value::Number(*number)),
-
         Expr::String(string) => Ok(Value::String(string.clone())),
-
         Expr::Boolean(boolean) => Ok(Value::Boolean(*boolean)),
 
         Expr::Variable(name) => {
@@ -1208,7 +1198,6 @@ fn evaluate_expression(
                     Value::Array(elements) => {
                         let length = i64::try_from(elements.len())
                             .map_err(|_| RuntimeError::new("Array is too large"))?;
-
                         Ok(Value::Number(length))
                     }
                     _ => Err("length() requires an array".to_string().into()),
@@ -1281,7 +1270,6 @@ fn evaluate_expression(
                             if b == 0 {
                                 return Err("Division by zero".to_string().into());
                             }
-
                             a.checked_div(b)
                         }
                     };
@@ -1395,7 +1383,6 @@ fn evaluate_expression(
             match (operator, left_boolean) {
                 (LogicalOperator::And, false) => Ok(Value::Boolean(false)),
                 (LogicalOperator::Or, true) => Ok(Value::Boolean(true)),
-
                 _ => {
                     let right_value = evaluate_expression(
                         right,
