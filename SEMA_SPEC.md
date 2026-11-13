@@ -1,159 +1,268 @@
 # Sema Programming Language
-## Language Specification — Version 1.0
 
-**Status:** Initial language specification  
+## Language Specification — RCompiler 0.1.0
+
+**Language:** Sema
 **Implementation:** RCompiler (Rust)
+**Specification status:** Implementation-aligned specification
+**Development status:** Active development
 
 ---
 
 ## 1. Introduction
 
-Sema is a beginner-friendly programming language designed for learning programming through interactive visual experiences.
+Sema is a beginner-friendly programming language designed to make programming intuitive, readable, and accessible.
 
-Learners write simple instructions and observe how their programs behave in games, simulations, puzzles and other educational environments.
+RCompiler is the Rust-based compiler and interpreter responsible for processing, validating, and executing Sema programs.
 
-Sema prioritizes:
+Sema provides readable syntax for:
 
-- Readable and consistent syntax.
-- Simple programming concepts.
-- Immediate visual feedback.
-- Understandable error messages.
-- Predictable program execution.
-- Reusability across different educational games.
+- Variables and constants
+- Arithmetic and logical expressions
+- Conditional statements and loops
+- Functions and return values
+- Arrays and built-in array operations
+- Module imports
+- Movement instructions
 
-RCompiler is the Rust-based implementation responsible for processing Sema source code and producing structured execution events.
+The language is designed to support interactive programming experiences. Its structured execution events allow external applications to observe program behavior and provide visual feedback.
 
-Sema is the programming language. RCompiler is its execution engine.
+This specification documents the language features currently implemented in RCompiler. It describes the present implementation and does not guarantee permanent language or artifact-format stability.
 
-## 2. General Syntax Rules
+## 2. Source Files and Program Structure
 
-Sema uses parentheses for commands and function calls. Multiple arguments are separated by commas.
+### 2.1 Source File Extension
 
-Strings are enclosed in double quotation marks.
-
-Code blocks are terminated using `end`.
-
-Indentation is recommended for readability but does not define the boundaries of code blocks.
-
-Statements execute in source order unless a control-flow statement changes execution.
+Sema source files use the `.sm` extension.
 
 Example:
+
+```text
+program.sm
+```
+
+### 2.2 Statements
+
+A Sema program consists of statements.
+
+Statements generally use function-style syntax with parentheses and comma-separated arguments.
 
 ```sema
 set(score, 100)
 show(score)
 ```
 
-## 3. Comments
+Control-flow and function blocks are terminated using the `end` keyword.
 
-Sema supports single-line and multiline comments.
+```sema
+if (score >= 50)
+    show("Passed")
+end
+```
 
-### 3.1 Single-line comments
+### 2.3 Whitespace and Indentation
 
-Use `//` to begin a single-line comment.
+Whitespace separates tokens and improves readability.
+
+Indentation is not significant to the parser and does not determine block structure.
+
+The `end` keyword determines where supported blocks terminate.
+
+## 3. Lexical Structure
+
+### 3.1 Identifiers
+
+Identifiers begin with a Unicode alphabetic character or underscore.
+
+Subsequent characters may include Unicode alphanumeric characters and underscores.
+
+Examples:
+
+```sema
+score
+player_name
+_value
+level2
+```
+
+Identifiers are case-sensitive.
+
+### 3.2 Keywords
+
+The following words are reserved:
+
+```text
+set
+const
+show
+move
+if
+else
+end
+repeat
+while
+define
+return
+import
+true
+false
+and
+or
+not
+```
+
+Reserved words cannot be used as ordinary identifiers.
+
+### 3.3 Numbers
+
+Numbers are signed 64-bit integers.
+
+Integer literals consist of ASCII decimal digits.
+
+Negative values are represented using the unary minus operator.
+
+Examples:
+
+```sema
+set(a, 10)
+set(b, -25)
+```
+
+Decimal and floating-point literals are not currently supported.
+
+### 3.4 Strings
+
+Strings are enclosed in double quotation marks.
+
+```sema
+show("Hello, Sema!")
+```
+
+The current lexer does not implement string escape sequences.
+
+### 3.5 Comments
+
+Single-line comments begin with `//` and continue to the end of the line.
 
 ```sema
 // This is a comment
-set(score, 100)
+show("Hello")
 ```
 
-### 3.2 Multiline comments
-
-Use `/c` to begin a multiline comment and `c/` to end it.
+Multiline comments begin with `/c` and terminate with `c/`.
 
 ```sema
 /c
 This is a multiline comment.
-It can span several lines.
 c/
 ```
 
-Comments are ignored during program execution.
+Multiline comments are not nested.
 
-Multiline comments cannot be nested. An unterminated multiline comment produces a lexer error.
+An unterminated multiline comment produces a lexical diagnostic.
+
+### 3.6 Operators and Punctuation
+
+The lexer recognizes the following operators and punctuation.
+
+**Arithmetic operators**
+
+```text
++ - * /
+```
+
+**Comparison operators**
+
+```text
+== != < > <= >=
+```
+
+**Other operators**
+
+```text
+=
+```
+
+**Punctuation**
+
+```text
+( ) [ ] , .
+```
+
+A standalone `!` is invalid. It is recognized only as part of `!=`.
 
 ## 4. Data Types
 
-Sema supports the following value types:
+Sema currently supports four value types.
 
-| Type | Example |
-|---|---|
-| Number | `100` |
-| String | `"Hello"` |
-| Boolean | `true` |
-| Boolean | `false` |
-| Array | `[10, 20, 30]` |
+| Type | Description | Example |
+|---|---|---|
+| Number | Signed 64-bit integer | `42` |
+| String | Text value | `"Hello"` |
+| Boolean | Logical value | `true` |
+| Array | Ordered collection | `[1, 2, 3]` |
 
-Arrays can contain nested arrays and supported Sema values.
-
-Example:
+Arrays may contain mixed types and nested arrays.
 
 ```sema
-set(player, "Alex")
-set(score, 100)
-set(has_key, true)
-set(inventory, ["key", "map", "coin"])
+set(values, [10, "Hello", true])
+set(matrix, [[1, 2], [3, 4]])
 ```
 
-## 5. Variables
+## 5. Variables and Constants
 
-Variables are created and updated using `set()`.
+### 5.1 Variable Declaration
+
+Variables are declared and updated using `set()`.
 
 ```sema
 set(score, 100)
-set(player_name, "Alex")
-set(has_key, true)
+set(name, "Alex")
 ```
 
-Existing variables can be updated:
+A variable must be declared before it is referenced.
 
-```sema
-set(score, score + 10)
-```
-
-Variables are dynamically typed. Their values can use the supported Sema data types.
-
-## 6. Constants
+### 5.2 Constant Declaration
 
 Constants are declared using `const()`.
 
 ```sema
 const(MAX_SCORE, 100)
-const(PLAYER_SPEED, 5)
 ```
 
-Constants cannot be modified after declaration.
+Constant names must begin with an uppercase letter and contain only uppercase letters, digits, and underscores.
 
-Constant names cannot conflict with existing variable or function names.
+Constants:
 
-Constant declarations are not permitted inside function bodies.
+- Cannot be redeclared.
+- Cannot conflict with existing variable names.
+- Cannot be modified.
+- Cannot be declared inside function bodies.
+- Cannot be modified through indexed assignment or mutable array operations.
 
-Example:
+### 5.3 Assignment
+
+Variable assignment uses `set()`.
 
 ```sema
-const(MAX_SCORE, 100)
-
 set(score, 50)
-show(MAX_SCORE)
+set(score, 75)
 ```
 
-## 7. Output
-
-Use `show()` to produce an output event.
+Array element assignment uses the indexed form:
 
 ```sema
-show("Welcome to Sema!")
-show(score)
-show(score + 20)
+set(values, [10, 20, 30])
+set(values[1], 99)
 ```
 
-The evaluator produces structured output events rather than directly controlling a graphical display.
+Indexed assignment requires an existing mutable array variable.
 
-A game engine can consume these events and decide how output should appear to the learner.
+## 6. Expressions and Operators
 
-## 8. Arithmetic Operators
+### 6.1 Arithmetic
 
-Sema supports four arithmetic operators.
+The supported arithmetic operators are:
 
 | Operator | Operation |
 |---|---|
@@ -162,20 +271,15 @@ Sema supports four arithmetic operators.
 | `*` | Multiplication |
 | `/` | Division |
 
-Example:
-
-```sema
-set(total, 10 + 20)
-set(difference, 50 - 10)
-set(product, 5 * 4)
-set(quotient, 20 / 2)
-```
+Arithmetic operators require numeric operands.
 
 Division by zero produces a runtime error.
 
-## 9. Comparison Operators
+Arithmetic overflow is detected and reported as a runtime error.
 
-Sema supports the following comparison operators:
+### 6.2 Comparison
+
+The supported comparison operators are:
 
 | Operator | Meaning |
 |---|---|
@@ -186,139 +290,144 @@ Sema supports the following comparison operators:
 | `<=` | Less than or equal |
 | `>=` | Greater than or equal |
 
-Example:
+Numbers support all comparison operators.
+
+Strings and booleans support equality and inequality comparisons.
+
+Incompatible operand types produce runtime errors.
+
+### 6.3 Logical Operators
+
+Sema supports:
+
+| Operator | Meaning |
+|---|---|
+| `and` | Logical AND |
+| `or` | Logical OR |
+| `not` | Logical NOT |
+
+Logical operators require boolean operands.
+
+The `and` and `or` operators use short-circuit evaluation.
+
+### 6.4 Operator Precedence
+
+Expressions are parsed according to the following precedence, from lowest to highest:
+
+1. Logical OR
+2. Logical AND
+3. Comparisons
+4. Addition and subtraction
+5. Multiplication and division
+6. Unary logical NOT
+7. Primary expressions
+
+Parentheses can be used to explicitly group expressions.
+
+## 7. Conditional Statements
+
+### 7.1 If Statement
+
+The `if` statement executes a block when its condition evaluates to true.
 
 ```sema
 if (score >= 50)
-    show("Level completed!")
+    show("Passed")
 end
 ```
 
-Equality and inequality comparisons also support Boolean values.
+The condition must evaluate to a boolean.
 
-## 10. Logical Operators
+### 7.2 Else Statement
 
-Sema supports three logical operators:
-
-- `and`
-- `or`
-- `not`
-
-Example:
+The optional `else` branch executes when the `if` condition evaluates to false.
 
 ```sema
-set(has_key, true)
-set(door_open, false)
-
-if (has_key and not door_open)
-    show("You can open the door!")
-end
-```
-
-Logical evaluation supports short-circuit behavior.
-
-This means the second operand is not evaluated when the first operand already determines the result.
-
-## 11. Conditional Statements
-
-Conditional statements allow a program to choose which instructions to execute.
-
-### 11.1 If
-
-```sema
-if (score > 50)
-    show("Excellent!")
-end
-```
-
-### 11.2 If and else
-
-```sema
-if (has_key)
-    show("Door unlocked!")
+if (score >= 50)
+    show("Passed")
 else
-    show("Find the key!")
+    show("Failed")
 end
 ```
 
-The `end` keyword terminates the conditional block.
+### 7.3 Conditional Scope
 
-## 12. Repeat Loops
+Variables and constants declared in conditional branches are subject to branch-scope analysis.
 
-Use `repeat()` to execute a block a specified number of times.
+A declaration is available after the conditional only when it is established in both branches.
+
+This prevents code outside the conditional from referencing declarations that may not have been established along every branch.
+
+## 8. Loops
+
+### 8.1 Repeat Loop
+
+The repeat loop executes a block a specified number of times.
 
 ```sema
-repeat(4)
-    move(right, 1)
+repeat(5)
+    show("Hello")
 end
 ```
 
-The evaluator produces loop-related execution events that allow a game engine to represent the loop's progress.
+The count must be a non-negative integer.
 
-## 13. While Loops
+### 8.2 While Loop
 
-Use `while()` to execute instructions repeatedly while a condition remains true.
+The while loop executes as long as its condition evaluates to true.
 
 ```sema
-set(count, 0)
+set(count, 1)
 
-while (count < 5)
+while (count <= 5)
+    show(count)
     set(count, count + 1)
 end
 ```
 
-The loop ends when its condition becomes false or execution is interrupted by a runtime failure.
+The condition must evaluate to a boolean.
 
-## 14. Movement Commands
+### 8.3 Loop Scope
 
-Sema supports four movement directions:
+Variables declared only inside loop bodies are not made available after the loop through semantic scope analysis.
 
-- `up`
-- `down`
-- `left`
-- `right`
+## 9. Functions
 
-Use `move()` to produce a movement event.
+### 9.1 Function Definition
 
-```sema
-move(right, 3)
-move(up, 2)
-move(left, 1)
-```
-
-Movement commands describe intended movement. They do not directly control graphics, coordinates or a particular game engine.
-
-The receiving game engine determines how movement events are represented visually.
-
-## 15. Functions
-
-Functions allow reusable instructions to be defined and called.
-
-Use `define()` to declare a function.
+Functions are declared using `define()`.
 
 ```sema
-define(greet)
-    show("Welcome!")
+define(greet, name)
+    show(name)
 end
-
-greet()
 ```
 
-### 15.1 Parameters
-
-Functions can receive parameters.
+Function parameters are comma-separated identifiers.
 
 ```sema
-define(move_player, direction, distance)
-    move(direction, distance)
+define(add, a, b)
+    return(a + b)
 end
-
-move_player(right, 4)
 ```
 
-### 15.2 Return values
+Duplicate parameters are rejected.
 
-Use `return()` to return an expression from a function.
+### 9.2 Function Calls
+
+Functions are called using their name and parentheses.
+
+```sema
+greet("Alex")
+```
+
+The number of supplied arguments must match the number of declared parameters.
+
+Functions must be defined before they are called.
+
+### 9.3 Return Statements
+
+Functions return values using `return()`.
 
 ```sema
 define(add, a, b)
@@ -326,283 +435,597 @@ define(add, a, b)
 end
 
 set(result, add(10, 20))
-show(result)
 ```
 
-Functions support:
+A return statement outside a function is invalid.
 
-- Function definitions.
-- Function calls.
-- Parameters.
-- Return values.
-- Function execution events.
+A function used as an expression must return a value.
 
-Calling a function with an incorrect number of arguments produces a semantic error.
+### 9.4 Function Scope
 
-## 16. Arrays
+Function execution uses a local variable environment initialized from the caller's variables.
 
-Arrays store multiple values in an ordered collection.
+Parameters are added to that environment.
 
-### 16.1 Creating arrays
+Changes to local variables do not update the caller's variable environment.
+
+Constants cannot be modified through function execution.
+
+### 9.5 Function Call Limits
+
+The evaluator enforces a maximum function call depth of 100.
+
+Programs exceeding this limit produce a runtime error.
+
+## 10. Arrays
+
+### 10.1 Array Literals
+
+Arrays use square brackets with comma-separated expressions.
 
 ```sema
-set(scores, [10, 20, 30])
+set(numbers, [10, 20, 30])
 ```
 
-### 16.2 Reading elements
-
-Array indexes begin at zero.
+Empty arrays are supported.
 
 ```sema
-show(scores[0])
+set(items, [])
 ```
 
-### 16.3 Updating elements
+### 10.2 Array Indexing
+
+Array indexing is zero-based.
 
 ```sema
-set(scores[1], 50)
+show(numbers[0])
 ```
 
-### 16.4 Nested arrays
+Indexes must evaluate to non-negative integers.
 
-Arrays can contain other arrays.
+Out-of-range indexes produce runtime errors.
+
+### 10.3 Array Assignment
+
+Array elements can be updated using indexed `set()`.
 
 ```sema
-set(levels, [[1, 2], [3, 4]])
-
-show(levels[0][1])
+set(numbers[0], 99)
 ```
 
-### 16.5 Adding elements
+### 10.4 Push
 
-Use `push()` to add an element to an array.
+`push()` appends an element to an existing mutable array.
 
 ```sema
-push(scores, 40)
+push(numbers, 40)
 ```
 
-### 16.6 Removing elements
+It requires exactly two arguments. Its first argument must be a direct array variable.
 
-Use `remove()` to remove an element by index.
+### 10.5 Remove
+
+`remove()` removes an element at the specified index.
 
 ```sema
-remove(scores, 1)
+remove(numbers, 1)
 ```
 
-### 16.7 Getting array length
+It requires exactly two arguments. Its first argument must be a direct array variable.
 
-Use `length()` to obtain the number of elements in an array.
+The index must be valid and non-negative.
+
+### 10.6 Length
+
+`length()` returns the number of elements in an array.
 
 ```sema
-show(length(scores))
+show(length(numbers))
 ```
 
-Invalid array indexes produce runtime errors.
+It requires exactly one array argument.
 
-## 17. Built-in Operations
+### 10.7 Array Mutability
 
-Sema provides built-in commands and functions.
+Constant arrays cannot be modified through indexed assignment, `push()`, or `remove()`.
 
-### 17.1 Commands
+## 11. Movement Instructions
 
-| Command | Purpose |
-|---|---|
-| `set(name, value)` | Create or update a variable |
-| `const(name, value)` | Declare a constant |
-| `show(value)` | Produce an output event |
-| `move(direction, distance)` | Produce a movement event |
-| `push(array, value)` | Add an array element |
-| `remove(array, index)` | Remove an array element |
+Movement instructions use `move()`.
 
-### 17.2 Built-in function
+```sema
+move(up, 2)
+move(right, 5)
+move(down, 1)
+move(left, 3)
+```
 
-| Function | Purpose |
-|---|---|
-| `length(array)` | Return the number of array elements |
-
-These operations are handled by RCompiler and are not ordinary user-defined functions.
-
-## 18. Structured Execution Events
-
-RCompiler produces structured events representing program execution.
-
-Event categories include:
-
-- Variable creation and updates.
-- Constant declarations.
-- Output.
-- Condition evaluation.
-- Player movement.
-- Loop start and iteration.
-- Loop completion.
-- Function definition.
-- Function calls.
-- Function returns.
-- Function completion.
-
-Execution events carry source-location information where applicable.
-
-A game engine can consume these events to:
-
-- Animate characters.
-- Visualize variables as containers.
-- Represent Boolean values as switches.
-- Display program output.
-- Show function calls and returns.
-- Illustrate loops and conditional execution.
-- Explain program behavior to learners.
-
-The execution-event interface separates language execution from graphical presentation.
-
-## 19. Error Handling and Diagnostics
-
-Sema programs can encounter errors during lexical analysis, parsing, semantic analysis and runtime execution.
-
-RCompiler distinguishes between four major error categories:
-
-| Category | Description |
-|---|---|
-| Lexical | Invalid characters, strings or comments |
-| Syntax | Incorrectly structured instructions |
-| Semantic | Violations of language rules |
-| Runtime | Problems encountered during execution |
-
-### 19.1 Structured Diagnostics
-
-RCompiler provides structured compiler diagnostics through its public Rust API.
-
-Compiler diagnostics can contain:
-
-- A stable diagnostic code.
-- An error category.
-- A severity level.
-- An explanatory message.
-- A suggested correction where available.
-- A source location containing line and column information.
-- The relevant source-line excerpt where available.
-
-When a source excerpt is available, the diagnostic formatter can display the relevant line and a caret (`^`) indicating the reported column.
-
-Example diagnostic presentation:
+Supported directions:
 
 ```text
-SEM001 | SEMANTIC
- --> Line 3, Column 10
- error: Undefined variable 'score'
-  |
-3 | show(score)
-  |      ^
- help: Declare the variable before using it.
+up
+down
+left
+right
 ```
 
-The exact formatting, source excerpt and suggestion depend on the diagnostic and available source information.
+The distance must be a non-negative integer.
 
-### 19.2 Lexer Errors
+Movement instructions generate structured execution events.
 
-Lexer errors occur when source code contains invalid lexical structures, such as invalid characters, unterminated strings or unterminated multiline comments.
+They do not independently render graphics or control a graphical environment. An external application can consume movement events to provide visual behavior.
 
-### 19.3 Parser Errors
+## 12. Modules
 
-Parser errors occur when source code does not follow the language grammar.
+### 12.1 Import Statements
 
-Examples include incomplete statements, unexpected tokens and invalid syntax.
+Modules are imported using the `import` keyword.
 
-### 19.4 Semantic Errors
+```sema
+import math
+```
 
-Semantic errors occur when a program violates language rules.
+The module loader resolves imported modules and prepares their source for compilation.
 
-RCompiler uses the following semantic error codes:
+### 12.2 Qualified Function Calls
 
-| Code | Error |
-|---|---|
-| SEM001 | Undefined variable |
-| SEM002 | Duplicate constant |
-| SEM003 | Constant name conflict |
-| SEM004 | Constant modification |
-| SEM005 | Undefined function |
-| SEM006 | Duplicate function |
-| SEM007 | Wrong function argument count |
-| SEM008 | Return outside a function |
-| SEM009 | Invalid built-in usage |
-| SEM010 | Constant declaration inside a function |
+Module functions are called using a qualified name.
 
-Semantic analysis can accumulate multiple errors in one analysis pass instead of stopping at the first semantic error.
+```sema
+math.add(10, 20)
+```
 
-### 19.5 Runtime Errors
-
-Runtime errors use the code `RUN001`.
-
-Examples include:
-
-- Division by zero.
-- Array index out of bounds.
-- Invalid array removal.
-
-Runtime diagnostics include the error code, source location where available, and a description of the problem.
-
-Runtime errors can preserve the original source location of an operation, including operations executed inside functions and loops.
-
-## 20. Execution Architecture
-
-Sema uses a staged execution architecture:
+The general syntax is:
 
 ```text
-       Sema Source Code
-               |
-               v
-             Lexer
-               |
-               v
-             Parser
-               |
-               v
-       Semantic Analysis
-               |
-               v
-           Evaluator
-               |
-               v
-    Structured Execution Events
-               |
-               v
-          Game Engine
-               |
-               v
-     Visual Learning Experience
+module.function(arguments)
 ```
 
-Each stage has a distinct responsibility:
+### 12.3 Import Restrictions
 
-- **Lexer:** Converts source text into tokens.
-- **Parser:** Converts tokens into program structures.
-- **Semantic analyzer:** Checks program rules and reports semantic errors.
-- **Evaluator:** Executes valid program structures and produces events.
-- **Game engine:** Consumes events and represents execution visually.
+- Modules must be imported before their functions are called.
+- Imports are not permitted inside function bodies.
+- Importing the same module more than once is rejected.
+- Invalid imports produce semantic diagnostics.
 
-RCompiler is independent of the graphical engine.
+### 12.4 Module Source Identity
 
-Different educational games and simulations can consume the same execution-event interface and represent program behavior in different ways.
+RCompiler preserves file identity for named source groups.
 
-## 21. Version 1.0 Stability Policy
+Diagnostics originating in imported files can therefore identify the source file associated with the error when that information is available.
 
-Sema 1.0 establishes the initial documented language contract.
+## 13. Execution Model
 
-Future development should follow these principles:
+### 13.1 Evaluation
 
-1. Preserve existing valid programs wherever possible.
-2. Include regression tests for new and modified behavior.
-3. Maintain predictable execution events.
-4. Preserve useful source-location information.
-5. Introduce new syntax deliberately.
-6. Document new language features before treating them as stable.
-7. Avoid silently changing the meaning of existing commands.
+RCompiler evaluates validated statements and expressions.
 
-Features not documented as implemented in this specification must not be assumed to be supported.
+The evaluator maintains:
 
-Unspecified behavior should be treated as implementation-dependent until formally documented and tested.
+- Variable environments
+- Constant declarations
+- Function definitions
+- Array values
+- Execution state
+- Execution events
 
----
+### 13.2 Execution Events
 
-**Sema 1.0**
+Execution produces structured events that can be consumed by external applications.
 
-*Learn by writing code. Experience by watching it run.*
+The current event model includes:
+
+| Event | Description |
+|---|---|
+| `VariableCreated` | Variable declaration |
+| `VariableUpdated` | Variable update |
+| `Show` | Output operation |
+| `ConditionEvaluated` | Conditional evaluation |
+| `Move` | Movement instruction |
+| `LoopStarted` | Repeat loop begins |
+| `LoopIteration` | Repeat loop iteration |
+| `LoopEnded` | Repeat loop finishes |
+| `WhileStarted` | While loop begins |
+| `WhileIteration` | While loop iteration |
+| `WhileEnded` | While loop finishes |
+| `FunctionDefined` | Function definition |
+| `FunctionCalled` | Function invocation |
+| `FunctionReturned` | Function returns a value |
+| `FunctionEnded` | Function execution ends |
+
+Execution events may include source locations.
+
+### 13.3 Execution Limits
+
+The evaluator enforces the following limits:
+
+| Limit | Value |
+|---|---:|
+| Maximum execution steps | 100,000 |
+| Maximum function call depth | 100 |
+
+Programs exceeding these limits produce runtime errors.
+
+## 14. Compiler Diagnostics
+
+RCompiler provides structured diagnostics across compilation and runtime execution.
+
+The compiler diagnostic pipeline handles lexical, syntax, semantic, module, and command-line errors. Runtime errors are exposed separately through the structured runtime evaluation API.
+
+### 14.1 Diagnostic Structure
+
+An internal diagnostic can contain:
+
+- Diagnostic code
+- Category
+- Severity
+- Human-readable message
+- Suggested correction
+- Source file
+- Source location
+- Source range
+- Source line
+
+Not every diagnostic contains every field. Available information depends on the diagnostic category and the point at which the error occurs.
+
+### 14.2 Source Locations and Ranges
+
+Source locations contain:
+
+- Line number
+- Column number
+
+Source ranges contain:
+
+- Start location
+- End location
+
+Ranges use an inclusive start and exclusive end.
+
+The internal diagnostic model supports source ranges, allowing diagnostics to identify the source span associated with an error where range information is available.
+
+### 14.3 Lexical Diagnostics
+
+| Code | Description |
+|---|---|
+| `LEX001` | Unexpected character |
+| `LEX002` | Unterminated string |
+| `LEX003` | Unterminated multiline comment |
+| `LEX004` | Invalid number |
+
+### 14.4 Syntax Diagnostics
+
+| Code | Description |
+|---|---|
+| `PAR001` | Unexpected statement syntax |
+| `PAR002` | Missing closing parenthesis |
+| `PAR003` | Missing closing square bracket |
+| `PAR004` | Missing comma |
+| `PAR005` | Expected identifier or other required name |
+| `PAR006` | Invalid constant name |
+| `PAR007` | Duplicate function parameter |
+| `PAR008` | Missing block terminator |
+| `PAR009` | Expected expression |
+| `PAR010` | Trailing comma |
+
+### 14.5 Semantic Diagnostics
+
+| Code | Description |
+|---|---|
+| `SEM001` | Undefined variable |
+| `SEM002` | Duplicate constant |
+| `SEM003` | Constant name conflict |
+| `SEM004` | Constant modification |
+| `SEM005` | Undefined function |
+| `SEM006` | Duplicate function |
+| `SEM007` | Incorrect function argument count |
+| `SEM008` | Return outside function |
+| `SEM009` | Invalid built-in function usage |
+| `SEM010` | Constant declaration inside function |
+| `SEM011` | Invalid module import |
+
+### 14.6 Runtime Diagnostics
+
+| Code | Description |
+|---|---|
+| `RUN001` | Runtime execution error |
+
+Runtime diagnostics are available through the library's structured runtime evaluation API.
+
+The public `evaluate_with_diagnostics()` function returns either execution results or a structured `Diagnostic`.
+
+Runtime diagnostics preserve the original source location when available.
+
+### 14.7 Module and Command-Line Diagnostics
+
+The dedicated diagnostics executable also reports module-loading and command-line errors.
+
+| Code | Description |
+|---|---|
+| `MOD001` | Module loading error |
+| `CLI001` | Missing input file |
+| `CLI002` | Too many command-line arguments |
+| `CLI003` | Unsupported source file extension |
+
+These diagnostics are generated by the diagnostics executable when the corresponding module-loading or command-line operation fails.
+
+### 14.8 JSON Diagnostics Interface
+
+RCompiler provides a dedicated diagnostics executable that returns structured JSON for compilation diagnostics.
+
+Example:
+
+```powershell
+cargo run --bin sema-diagnostics -- program.sm
+```
+
+A successful response resembles:
+
+```json
+{
+  "success": true,
+  "diagnostics": []
+}
+```
+
+The response contains:
+
+- `success`: whether compilation succeeded
+- `diagnostics`: an array of diagnostic records
+
+Each diagnostic record can contain:
+
+```text
+code
+category
+severity
+message
+suggestion
+file
+location
+sourceLine
+```
+
+Field names use camelCase.
+
+Source locations contain line and column information.
+
+Although the internal diagnostic model supports source ranges, the current JSON interface does not expose them.
+
+The diagnostics executable handles compilation diagnostics, module-loading errors, and command-line errors. It does not execute programs or report runtime execution errors.
+
+Runtime diagnostics are available separately through the library's structured runtime evaluation API.
+
+## 15. Compiler Architecture
+
+RCompiler is organized into the following major components.
+
+### 15.1 Lexer
+
+Converts source text into tokens and tracks source locations, ranges, and source lines.
+
+### 15.2 Parser
+
+Converts tokens into structured statements and expressions, enforcing Sema grammar.
+
+### 15.3 Semantic Analyzer
+
+Checks language rules, including variable declarations, constants, function usage, control flow, built-ins, and imports.
+
+### 15.4 Module Loader
+
+Resolves imported modules and prepares named source groups while preserving source-file identity.
+
+### 15.5 Evaluator
+
+Executes statements and expressions, manages runtime values, and generates execution events.
+
+### 15.6 Diagnostics
+
+Provides structured compiler and runtime error information, including source locations and ranges where available.
+
+### 15.7 Artifact System
+
+Serializes compiled program artifacts for later execution.
+
+## 16. Command-Line Interface
+
+The primary executable is `sema`.
+
+The examples below use the installed or available `sema` command. When running directly from the RCompiler development project, prefix these commands with:
+
+```powershell
+cargo run --bin sema --
+```
+
+### 16.1 Run
+
+```powershell
+sema run program.sm
+```
+
+Executes a Sema source file.
+
+The command also supports compiled `.sema` artifacts.
+
+Development-project equivalent:
+
+```powershell
+cargo run --bin sema -- run program.sm
+```
+
+### 16.2 Check
+
+```powershell
+sema check program.sm
+```
+
+Validates a source file without executing it.
+
+Development-project equivalent:
+
+```powershell
+cargo run --bin sema -- check program.sm
+```
+
+### 16.3 Build
+
+```powershell
+sema build program.sm
+```
+
+Compiles a source file into a `.sema` artifact.
+
+Development-project equivalent:
+
+```powershell
+cargo run --bin sema -- build program.sm
+```
+
+### 16.4 Compiled Artifacts
+
+Compiled artifacts use the `.sema` extension.
+
+RCompiler currently serializes compiled artifacts as JSON containing the compiled statement representation and artifact format version.
+
+These artifacts are not native machine code or independently executable binaries. They are loaded by RCompiler for execution.
+
+A compiled artifact can be executed with:
+
+```powershell
+sema run program.sema
+```
+
+Development-project equivalent:
+
+```powershell
+cargo run --bin sema -- run program.sema
+```
+
+The `check` and `build` commands accept `.sm` source files.
+
+## 17. Language Grammar Overview
+
+The following is a simplified grammar overview of the current language syntax.
+
+```text
+program          = { statement } ;
+
+statement        = variable_declaration
+                 | constant_declaration
+                 | output_statement
+                 | movement_statement
+                 | if_statement
+                 | repeat_statement
+                 | while_statement
+                 | function_definition
+                 | function_call
+                 | return_statement
+                 | import_statement
+                 | array_assignment ;
+
+variable_declaration
+                 = "set" "(" identifier "," expression ")" ;
+
+constant_declaration
+                 = "const" "(" constant_name "," expression ")" ;
+
+output_statement = "show" "(" expression ")" ;
+
+movement_statement
+                 = "move" "(" direction "," expression ")" ;
+
+if_statement     = "if" "(" expression ")" block
+                   [ "else" block ] "end" ;
+
+repeat_statement = "repeat" "(" expression ")" block "end" ;
+
+while_statement  = "while" "(" expression ")" block "end" ;
+
+function_definition
+                 = "define" "(" identifier
+                   [ "," identifier { "," identifier } ]
+                   ")" block "end" ;
+
+return_statement = "return" "(" expression ")" ;
+
+import_statement = "import" identifier ;
+
+function_call    = identifier "(" [ arguments ] ")"
+                 | identifier "." identifier
+                   "(" [ arguments ] ")" ;
+
+array_assignment = "set" "(" identifier "["
+                   expression "]" "," expression ")" ;
+
+arguments        = expression { "," expression } ;
+
+array_literal    = "[" [ arguments ] "]" ;
+```
+
+This grammar is an overview, not a complete formal description of every parser production and expression rule.
+
+## 18. Implementation Status and Compatibility
+
+This specification describes the current implementation associated with RCompiler 0.1.0.
+
+Implemented capabilities include:
+
+- Lexical analysis
+- Syntax analysis
+- Semantic analysis
+- Variables and constants
+- Arithmetic and logical expressions
+- Conditional statements
+- Repeat and while loops
+- Functions and return values
+- Arrays and array operations
+- Module imports and qualified calls
+- Movement instructions
+- Structured execution events
+- Structured compiler diagnostics
+- Structured runtime diagnostics
+- Source locations and ranges in the internal diagnostic model
+- File identity in diagnostics where available
+- Source execution
+- Compiled `.sema` artifacts
+- JSON compilation diagnostics output
+
+Sema is actively developed. Syntax, semantics, diagnostics, and artifact formats may change as implementation progresses.
+
+## 19. Future Development
+
+Potential future areas include:
+
+- Expanded type system
+- Improved debugging capabilities
+- More built-in functions
+- Additional control-flow features
+- Expanded module system
+- Improved artifact format and compatibility guarantees
+- Interactive visual execution
+- Additional developer tooling
+
+These are development goals and should not be interpreted as currently implemented language features.
+
+## 20. Specification Summary
+
+Sema is a readable, beginner-friendly programming language implemented by RCompiler.
+
+Its current implementation provides:
+
+- Structured source syntax
+- Variables and constants
+- Four basic value types
+- Arithmetic, comparison, and logical expressions
+- Conditional statements and loops
+- Functions and return values
+- Arrays and built-in array operations
+- Module imports
+- Movement instructions
+- Structured execution events
+- Compiler and runtime diagnostics
+- Source locations and ranges in the internal diagnostic model
+- Compiled program artifacts
+
+This document is intended to remain aligned with the actual RCompiler implementation as the project develops.

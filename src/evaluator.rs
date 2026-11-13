@@ -6,6 +6,66 @@ use crate::parser::{Comparison, Direction, Expr, LogicalOperator, Operator, Stat
 
 const MAX_EXECUTION_STEPS: usize = 100_000;
 const MAX_CALL_DEPTH: usize = 100;
+/// A typed runtime execution error with its original source location.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RuntimeError {
+    pub message: String,
+    pub location: Option<SourceLocation>,
+}
+
+impl RuntimeError {
+    pub fn new(message: impl Into<String>) -> Self {
+        Self {
+            message: message.into(),
+            location: None,
+        }
+    }
+
+    pub fn with_location_if_missing(mut self, location: Option<&SourceLocation>) -> Self {
+        if self.location.is_none() {
+            self.location = location.cloned();
+        }
+
+        self
+    }
+
+    pub fn diagnostic(&self) -> Diagnostic {
+        Diagnostic::new(
+            "RUN001",
+            "RUNTIME",
+            DiagnosticSeverity::Error,
+            self.message.clone(),
+            "",
+            self.location.clone(),
+        )
+    }
+}
+
+impl std::fmt::Display for RuntimeError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            formatter,
+            "{}",
+            self.diagnostic()
+                .to_string()
+                .replace(" --> line ", " --> Line ")
+        )
+    }
+}
+
+impl std::error::Error for RuntimeError {}
+
+impl From<String> for RuntimeError {
+    fn from(message: String) -> Self {
+        Self::new(message)
+    }
+}
+
+impl From<&str> for RuntimeError {
+    fn from(message: &str) -> Self {
+        Self::new(message)
+    }
+}
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Value {
@@ -127,24 +187,9 @@ fn attach_locations(actions: &mut [GameAction], start: usize, location: Option<&
     }
 }
 
-fn format_runtime_error(message: String, location: Option<&SourceLocation>) -> String {
-    if message.starts_with("RUN001 | RUNTIME") {
-        return message;
-    }
-
-    let diagnostic = Diagnostic::new(
-        "RUN001",
-        "RUNTIME",
-        DiagnosticSeverity::Error,
-        message,
-        "",
-        location.cloned(),
-    );
-
-    diagnostic.to_string().replace(" --> line ", " --> Line ")
-}
-
-pub fn evaluate(statements: &[Statement]) -> Result<Vec<GameAction>, String> {
+pub fn evaluate_with_runtime_errors(
+    statements: &[Statement],
+) -> Result<Vec<GameAction>, RuntimeError> {
     let mut variables = HashMap::new();
     let mut constants = HashSet::new();
     let mut functions: HashMap<String, Function> = HashMap::new();
@@ -165,11 +210,18 @@ pub fn evaluate(statements: &[Statement]) -> Result<Vec<GameAction>, String> {
     Ok(actions)
 }
 
-fn consume_step(steps: &mut usize) -> Result<(), String> {
+/// Executes statements using the legacy String-based error API.
+pub fn evaluate(statements: &[Statement]) -> Result<Vec<GameAction>, String> {
+    evaluate_with_runtime_errors(statements).map_err(|error| error.to_string().into())
+}
+
+fn consume_step(steps: &mut usize) -> Result<(), RuntimeError> {
     *steps += 1;
 
     if *steps > MAX_EXECUTION_STEPS {
-        return Err("Execution stopped: maximum execution steps exceeded".to_string());
+        return Err("Execution stopped: maximum execution steps exceeded"
+            .to_string()
+            .into());
     }
 
     Ok(())
@@ -183,7 +235,7 @@ fn execute_statements(
     actions: &mut Vec<GameAction>,
     steps: &mut usize,
     call_depth: usize,
-) -> Result<ExecutionFlow, String> {
+) -> Result<ExecutionFlow, RuntimeError> {
     for statement in statements {
         let location = statement_location(statement);
         let statement = unwrap_statement(statement);
@@ -191,20 +243,19 @@ fn execute_statements(
         let action_start = actions.len();
 
         if let Err(error) = consume_step(steps) {
-            return Err(format_runtime_error(error, location.as_ref()));
+            return Err(error.with_location_if_missing(location.as_ref()).into());
         }
 
-        let result = (|| -> Result<ExecutionFlow, String> {
+        let result = (|| -> Result<ExecutionFlow, RuntimeError> {
             match statement {
                 Statement::Located { .. } => {
                     unreachable!("Statement wrapper should be unwrapped")
                 }
 
                 Statement::Import { module } => {
-                    return Err(format!(
-                        "Module '{}' was not resolved before execution",
-                        module
-                    ));
+                    return Err(
+                        format!("Module '{}' was not resolved before execution", module).into(),
+                    );
                 }
 
                 Statement::Set { name, value, .. } => {
@@ -212,7 +263,8 @@ fn execute_statements(
                         return Err(format!(
                             "Cannot modify constant '{}'. Constants are immutable",
                             name
-                        ));
+                        )
+                        .into());
                     }
 
                     let result = evaluate_expression(
@@ -237,14 +289,17 @@ fn execute_statements(
 
                 Statement::Const { name, value, .. } => {
                     if call_depth != 0 {
-                        return Err("Constants can only be declared outside functions".to_string());
+                        return Err("Constants can only be declared outside functions"
+                            .to_string()
+                            .into());
                     }
 
                     if constants.contains(name) || variables.contains_key(name) {
                         return Err(format!(
                             "Cannot declare constant '{}': the name is already in use",
                             name
-                        ));
+                        )
+                        .into());
                     }
 
                     let result = evaluate_expression(
@@ -264,7 +319,9 @@ fn execute_statements(
                     name, index, value, ..
                 } => {
                     if constants.contains(name) {
-                        return Err(format!("Cannot modify array '{}': it is a constant", name));
+                        return Err(
+                            format!("Cannot modify array '{}': it is a constant", name).into()
+                        );
                     }
 
                     let index_value = evaluate_expression(
@@ -274,9 +331,9 @@ fn execute_statements(
                     let index = match index_value {
                         Value::Number(number) if number >= 0 => number as usize,
                         Value::Number(_) => {
-                            return Err("Array index cannot be negative".to_string());
+                            return Err("Array index cannot be negative".to_string().into());
                         }
-                        _ => return Err("Array index must be a number".to_string()),
+                        _ => return Err("Array index must be a number".to_string().into()),
                     };
 
                     let result = evaluate_expression(
@@ -306,7 +363,7 @@ fn execute_statements(
                             });
                         }
                         _ => {
-                            return Err(format!("Variable '{}' is not an array", name));
+                            return Err(format!("Variable '{}' is not an array", name).into());
                         }
                     }
                 }
@@ -334,11 +391,13 @@ fn execute_statements(
                             "left" => Direction::Left,
                             "right" => Direction::Right,
                             _ => {
-                                return Err(format!("Unknown movement direction: {}", value));
+                                return Err(format!("Unknown movement direction: {}", value).into());
                             }
                         },
                         _ => {
-                            return Err("Movement direction must be a direction name".to_string());
+                            return Err("Movement direction must be a direction name"
+                                .to_string()
+                                .into());
                         }
                     };
 
@@ -349,12 +408,12 @@ fn execute_statements(
                     let distance = match distance_value {
                         Value::Number(number) => number,
                         _ => {
-                            return Err("Movement distance must be a number".to_string());
+                            return Err("Movement distance must be a number".to_string().into());
                         }
                     };
 
                     if distance < 0 {
-                        return Err("Movement distance cannot be negative".to_string());
+                        return Err("Movement distance cannot be negative".to_string().into());
                     }
 
                     actions.push(GameAction::Move {
@@ -375,7 +434,7 @@ fn execute_statements(
                     let result = match value {
                         Value::Boolean(boolean) => boolean,
                         _ => {
-                            return Err("If condition must be a Boolean value".to_string());
+                            return Err("If condition must be a Boolean value".to_string().into());
                         }
                     };
 
@@ -415,11 +474,11 @@ fn execute_statements(
 
                     let count = match value {
                         Value::Number(number) => number,
-                        _ => return Err("Repeat count must be a number".to_string()),
+                        _ => return Err("Repeat count must be a number".to_string().into()),
                     };
 
                     if count < 0 {
-                        return Err("Repeat count cannot be negative".to_string());
+                        return Err("Repeat count cannot be negative".to_string().into());
                     }
 
                     actions.push(GameAction::LoopStarted { count });
@@ -459,7 +518,9 @@ fn execute_statements(
                         let result = match value {
                             Value::Boolean(boolean) => boolean,
                             _ => {
-                                return Err("While condition must be a Boolean value".to_string());
+                                return Err("While condition must be a Boolean value"
+                                    .to_string()
+                                    .into());
                             }
                         };
 
@@ -492,7 +553,7 @@ fn execute_statements(
                     ..
                 } => {
                     if functions.contains_key(name) {
-                        return Err(format!("Function '{}' is already defined", name));
+                        return Err(format!("Function '{}' is already defined", name).into());
                     }
 
                     functions.insert(
@@ -510,7 +571,8 @@ fn execute_statements(
                     "push" => {
                         if arguments.len() != 2 {
                             return Err("push() expects exactly 2 arguments: push(array, value)"
-                                .to_string());
+                                .to_string()
+                                .into());
                         }
 
                         let array_name = match unwrap_expression(&arguments[0]) {
@@ -518,7 +580,8 @@ fn execute_statements(
                             _ => {
                                 return Err(
                                     "The first argument of push() must be an array variable"
-                                        .to_string(),
+                                        .to_string()
+                                        .into(),
                                 );
                             }
                         };
@@ -527,7 +590,8 @@ fn execute_statements(
                             return Err(format!(
                                 "Cannot modify array '{}': it is a constant",
                                 array_name
-                            ));
+                            )
+                            .into());
                         }
 
                         let value = evaluate_expression(
@@ -554,7 +618,9 @@ fn execute_statements(
                                 });
                             }
                             _ => {
-                                return Err(format!("Variable '{}' is not an array", array_name));
+                                return Err(
+                                    format!("Variable '{}' is not an array", array_name).into()
+                                );
                             }
                         }
                     }
@@ -563,7 +629,8 @@ fn execute_statements(
                         if arguments.len() != 2 {
                             return Err(
                                 "remove() expects exactly 2 arguments: remove(array, index)"
-                                    .to_string(),
+                                    .to_string()
+                                    .into(),
                             );
                         }
 
@@ -572,7 +639,8 @@ fn execute_statements(
                             _ => {
                                 return Err(
                                     "The first argument of remove() must be an array variable"
-                                        .to_string(),
+                                        .to_string()
+                                        .into(),
                                 );
                             }
                         };
@@ -581,7 +649,8 @@ fn execute_statements(
                             return Err(format!(
                                 "Cannot modify array '{}': it is a constant",
                                 array_name
-                            ));
+                            )
+                            .into());
                         }
 
                         let index_value = evaluate_expression(
@@ -597,10 +666,10 @@ fn execute_statements(
                         let index = match index_value {
                             Value::Number(number) if number >= 0 => number as usize,
                             Value::Number(_) => {
-                                return Err("Array index cannot be negative".to_string());
+                                return Err("Array index cannot be negative".to_string().into());
                             }
                             _ => {
-                                return Err("Array index must be a number".to_string());
+                                return Err("Array index must be a number".to_string().into());
                             }
                         };
 
@@ -611,12 +680,15 @@ fn execute_statements(
                         match array {
                             Value::Array(elements) => {
                                 if index >= elements.len() {
-                                    return Err(format!(
-                                        "Array index {} is out of bounds for '{}' with {} element(s)",
-                                        index,
-                                        array_name,
-                                        elements.len()
-                                    ));
+                                    return Err(
+                                        format!(
+                                            "Array index {} is out of bounds for '{}' with {} element(s)",
+                                            index,
+                                            array_name,
+                                            elements.len()
+                                        )
+                                        .into(),
+                                    );
                                 }
 
                                 elements.remove(index);
@@ -627,7 +699,9 @@ fn execute_statements(
                                 });
                             }
                             _ => {
-                                return Err(format!("Variable '{}' is not an array", array_name));
+                                return Err(
+                                    format!("Variable '{}' is not an array", array_name).into()
+                                );
                             }
                         }
                     }
@@ -647,12 +721,11 @@ fn execute_statements(
                         )?;
                     }
                 },
-
                 Statement::Return(expression) => {
                     if call_depth == 0 {
-                        return Err(
-                            "Return statement can only be used inside a function".to_string()
-                        );
+                        return Err("Return statement can only be used inside a function"
+                            .to_string()
+                            .into());
                     }
 
                     let value = evaluate_expression(
@@ -671,7 +744,7 @@ fn execute_statements(
         let flow = match result {
             Ok(flow) => flow,
             Err(error) => {
-                return Err(format_runtime_error(error, location.as_ref()));
+                return Err(error.with_location_if_missing(location.as_ref()).into());
             }
         };
 
@@ -693,7 +766,7 @@ fn execute_function_call(
     constants: &mut HashSet<String>,
     functions: &mut HashMap<String, Function>,
     context: FunctionCallContext<'_>,
-) -> Result<Option<Value>, String> {
+) -> Result<Option<Value>, RuntimeError> {
     let FunctionCallContext {
         actions,
         steps,
@@ -711,14 +784,16 @@ fn execute_function_call(
             name,
             function.parameters.len(),
             arguments.len()
-        ));
+        )
+        .into());
     }
 
     if call_depth >= MAX_CALL_DEPTH {
         return Err(format!(
             "Maximum function call depth exceeded while calling '{}'",
             name
-        ));
+        )
+        .into());
     }
 
     let mut local_variables = variables.clone();
@@ -728,7 +803,8 @@ fn execute_function_call(
             return Err(format!(
                 "Function parameter '{}' cannot shadow a constant",
                 parameter
-            ));
+            )
+            .into());
         }
 
         let value = evaluate_expression(
@@ -780,7 +856,7 @@ fn evaluate_expression(
     actions: &mut Vec<GameAction>,
     steps: &mut usize,
     call_depth: usize,
-) -> Result<Value, String> {
+) -> Result<Value, RuntimeError> {
     match expression {
         Expr::Located {
             expression,
@@ -789,7 +865,7 @@ fn evaluate_expression(
         } => evaluate_expression(
             expression, variables, constants, functions, actions, steps, call_depth,
         )
-        .map_err(|error| format_runtime_error(error, Some(location))),
+        .map_err(|error| error.with_location_if_missing(Some(location)).into()),
 
         Expr::Number(number) => Ok(Value::Number(*number)),
 
@@ -804,7 +880,7 @@ fn evaluate_expression(
 
             match name.as_str() {
                 "up" | "down" | "left" | "right" => Ok(Value::String(name.clone())),
-                _ => Err(format!("Undefined variable: {}", name)),
+                _ => Err(format!("Undefined variable: {}", name).into()),
             }
         }
 
@@ -832,27 +908,31 @@ fn evaluate_expression(
             let index = match index_value {
                 Value::Number(number) if number >= 0 => number as usize,
                 Value::Number(_) => {
-                    return Err("Array index cannot be negative".to_string());
+                    return Err("Array index cannot be negative".to_string().into());
                 }
-                _ => return Err("Array index must be a number".to_string()),
+                _ => return Err("Array index must be a number".to_string().into()),
             };
 
             match array_value {
-                Value::Array(elements) => elements.get(index).cloned().ok_or_else(|| {
+                Value::Array(elements) => Ok(elements.get(index).cloned().ok_or_else(|| {
                     format!(
                         "Array index {} is out of bounds for an array with {} element(s)",
                         index,
                         elements.len()
                     )
-                }),
-                _ => Err("Cannot use an index on a value that is not an array".to_string()),
+                })?),
+                _ => Err("Cannot use an index on a value that is not an array"
+                    .to_string()
+                    .into()),
             }
         }
 
         Expr::FunctionCall { name, arguments } => {
             if name == "length" {
                 if arguments.len() != 1 {
-                    return Err("length() expects exactly 1 argument: length(array)".to_string());
+                    return Err("length() expects exactly 1 argument: length(array)"
+                        .to_string()
+                        .into());
                 }
 
                 let value = evaluate_expression(
@@ -868,17 +948,18 @@ fn evaluate_expression(
                 match value {
                     Value::Array(elements) => {
                         let length = i64::try_from(elements.len())
-                            .map_err(|_| "Array is too large".to_string())?;
+                            .map_err(|_| RuntimeError::new("Array is too large"))?;
 
                         Ok(Value::Number(length))
                     }
-                    _ => Err("length() requires an array".to_string()),
+                    _ => Err("length() requires an array".to_string().into()),
                 }
             } else if name == "push" || name == "remove" {
                 Err(format!(
                     "{}() is a statement operation and cannot be used as an expression",
                     name
-                ))
+                )
+                .into())
             } else {
                 let result = execute_function_call(
                     name,
@@ -893,7 +974,7 @@ fn evaluate_expression(
                     },
                 )?;
 
-                result.ok_or_else(|| format!("Function '{}' did not return a value", name))
+                Ok(result.ok_or_else(|| format!("Function '{}' did not return a value", name))?)
             }
         }
 
@@ -918,18 +999,18 @@ fn evaluate_expression(
                         Operator::Multiply => a.checked_mul(b),
                         Operator::Divide => {
                             if b == 0 {
-                                return Err("Division by zero".to_string());
+                                return Err("Division by zero".to_string().into());
                             }
 
                             a.checked_div(b)
                         }
                     };
 
-                    result
+                    Ok(result
                         .map(Value::Number)
-                        .ok_or_else(|| "Arithmetic overflow".to_string())
+                        .ok_or_else(|| "Arithmetic overflow".to_string())?)
                 }
-                _ => Err("Arithmetic operations require numbers".to_string()),
+                _ => Err("Arithmetic operations require numbers".to_string().into()),
             }
         }
 
@@ -960,7 +1041,9 @@ fn evaluate_expression(
                     Comparison::Equal => a == b,
                     Comparison::NotEqual => a != b,
                     _ => {
-                        return Err("Strings only support == and != comparisons".to_string());
+                        return Err("Strings only support == and != comparisons"
+                            .to_string()
+                            .into());
                     }
                 },
 
@@ -968,12 +1051,16 @@ fn evaluate_expression(
                     Comparison::Equal => a == b,
                     Comparison::NotEqual => a != b,
                     _ => {
-                        return Err("Booleans only support == and != comparisons".to_string());
+                        return Err("Booleans only support == and != comparisons"
+                            .to_string()
+                            .into());
                     }
                 },
 
                 _ => {
-                    return Err("Cannot compare values of different types".to_string());
+                    return Err("Cannot compare values of different types"
+                        .to_string()
+                        .into());
                 }
             };
 
@@ -992,7 +1079,9 @@ fn evaluate_expression(
             let left_boolean = match left_value {
                 Value::Boolean(boolean) => boolean,
                 _ => {
-                    return Err("Logical operators require Boolean values".to_string());
+                    return Err("Logical operators require Boolean values"
+                        .to_string()
+                        .into());
                 }
             };
 
@@ -1007,7 +1096,9 @@ fn evaluate_expression(
 
                     match right_value {
                         Value::Boolean(boolean) => Ok(Value::Boolean(boolean)),
-                        _ => Err("Logical operators require Boolean values".to_string()),
+                        _ => Err("Logical operators require Boolean values"
+                            .to_string()
+                            .into()),
                     }
                 }
             }
@@ -1020,7 +1111,9 @@ fn evaluate_expression(
 
             match value {
                 Value::Boolean(boolean) => Ok(Value::Boolean(!boolean)),
-                _ => Err("The 'not' operator requires a Boolean value".to_string()),
+                _ => Err("The 'not' operator requires a Boolean value"
+                    .to_string()
+                    .into()),
             }
         }
     }

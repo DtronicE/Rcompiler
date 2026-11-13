@@ -1,5 +1,3 @@
-
-
 # Sema — A Language for Learning Through Play
 
 **Sema** is a beginner-friendly programming language designed to make learning programming simple, intuitive, and enjoyable.
@@ -12,13 +10,11 @@ Sema is being developed with a long-term vision of powering interactive educatio
 
 ## About RCompiler
 
-**RCompiler** is the compiler and execution engine for the Sema programming language.
+**RCompiler** is the Rust-based compiler and execution engine for the Sema programming language.
 
-Built with **Rust**, RCompiler processes Sema source code, checks its correctness, and evaluates valid programs.
+RCompiler processes Sema source code, checks its correctness, and evaluates valid programs. Its architecture separates language processing from visual presentation, allowing different games, simulations, and educational applications to use the same language engine without depending on a particular graphics framework.
 
-Its architecture separates language processing from visual presentation. This allows different games, simulations, and educational applications to use the same language engine without depending on a particular graphics framework.
-
-RCompiler is responsible for understanding and executing Sema programs. An external application can consume its execution events and decide how to represent them visually.
+RCompiler is responsible for understanding and executing Sema programs. External applications can consume its structured execution events and decide how to represent them visually.
 
 ## Project Vision
 
@@ -65,7 +61,7 @@ Its main design principles are:
 - Beginner-friendly instructions.
 - Predictable language behavior.
 - Clear syntax and programming rules.
-- Helpful diagnostics with source locations.
+- Helpful diagnostics with precise source information.
 - Fundamental programming concepts without unnecessary complexity.
 - A foundation that can support more advanced programming features over time.
 
@@ -309,13 +305,15 @@ The lexer reads the source code and converts it into tokens.
 
 It recognizes language elements such as identifiers, numbers, strings, operators, and keywords.
 
-Invalid characters and malformed strings are reported as lexical errors.
+Invalid characters and malformed strings are reported as lexical errors. Tokens and lexical errors retain source ranges.
 
 ### 2. Parsing
 
 The parser organizes tokens into structured statements and expressions.
 
 It checks whether the source code follows Sema's grammatical rules and reports syntax errors when the structure is invalid.
+
+Parsed statements and expressions retain source-location information, allowing later stages to associate errors with their original source.
 
 ### 3. Semantic Analysis
 
@@ -334,7 +332,22 @@ It detects problems such as:
 
 Semantic analysis can accumulate multiple errors instead of stopping at the first one.
 
-### 4. Evaluation
+### 4. Module Loading
+
+RCompiler supports loading Sema source files with imported modules.
+
+The module loader:
+
+- Resolves imported modules relative to the importing file.
+- Checks the importing file's directory and its `modules` subdirectory.
+- Detects circular module dependencies.
+- Prevents a module name from referring to multiple different files.
+- Qualifies imported function names to avoid naming conflicts.
+- Preserves source information and file identity for diagnostics.
+
+Module files are currently restricted to imports and function definitions.
+
+### 5. Evaluation
 
 The evaluator processes semantically valid programs and produces structured `GameAction` events.
 
@@ -348,7 +361,7 @@ These events represent operations such as:
 - Function definitions and calls.
 - Function returns.
 
-### 5. Game Integration
+### 6. Game Integration
 
 An external game engine can consume these events and translate them into visual actions, animations, character movements, and interactions.
 
@@ -360,9 +373,23 @@ This separation is a fundamental part of the project architecture.
 
 ## Diagnostics and Error Handling
 
-RCompiler provides structured diagnostics to make compiler errors easier to understand and handle.
+RCompiler provides structured diagnostics to make compiler errors easier to understand and handle programmatically.
 
-It distinguishes between four major error categories:
+A diagnostic contains:
+
+- A diagnostic code.
+- An error category.
+- A severity level.
+- A descriptive message.
+- A suggestion for correction where available.
+- An optional source file path.
+- An optional source location.
+- An optional source range.
+- An optional source-line excerpt.
+
+### Diagnostic Categories
+
+RCompiler distinguishes between four major error categories:
 
 | Category | Description |
 |---|---|
@@ -371,30 +398,46 @@ It distinguishes between four major error categories:
 | Semantic | Violations of language rules |
 | Runtime | Problems encountered during execution |
 
-Compiler diagnostics can include:
+Module-loading and command-line errors also have their own diagnostic codes in the JSON diagnostics interface.
 
-- Stable diagnostic codes.
-- Error categories.
-- Severity levels.
-- Descriptive error messages.
-- Suggestions for correction where available.
-- Source locations containing line and column information.
-- Source-line excerpts where available.
-- Caret indicators pointing to the reported error location.
+### Source Locations and Ranges
 
-Example diagnostic:
+RCompiler tracks source positions using line and column information.
+
+It also supports source ranges with:
+
+- An inclusive start position.
+- An exclusive end position.
+
+For example, a five-character identifier beginning at column 1 has a range from column 1 to column 6.
+
+This allows diagnostics to underline the relevant source text instead of pointing only to a single character.
+
+Source ranges are preserved through parsing, module qualification, and semantic analysis where applicable.
+
+### File-Aware Diagnostics
+
+When a program imports other source files, diagnostics retain the path of the file where the problem originated.
+
+This means an error in an imported module can identify that module rather than incorrectly attributing the error to the root program.
+
+### Human-Readable Diagnostics
+
+Diagnostics can include source excerpts and caret indicators.
+
+Example:
 
 ```text
 SEM001 | SEMANTIC
- --> Line 3, Column 10
- error: Undefined variable 'score'
+ --> line 3, column 10
   |
 3 | show(score)
-  |      ^
+  |      ^^^^^
+ error: Undefined variable 'score'
  help: Declare the variable before using it.
 ```
 
-The exact message, formatting, source excerpt, and suggestion depend on the diagnostic and available source information.
+The exact message, source excerpt, underline width, and suggestion depend on the diagnostic and available source information.
 
 ### Semantic Error Codes
 
@@ -421,6 +464,79 @@ Runtime errors preserve source locations where available, including operations e
 
 ---
 
+## JSON Diagnostics CLI
+
+RCompiler provides a dedicated `sema-diagnostics` executable for applications and tools that need machine-readable compilation diagnostics.
+
+It accepts exactly one `.sm` source file and returns a JSON response.
+
+### Run the diagnostics CLI
+
+From the project directory:
+
+```powershell
+cargo run --bin sema-diagnostics -- path\to\program.sm
+```
+
+### Successful response
+
+A successfully compiled program returns:
+
+```json
+{
+  "success": true,
+  "diagnostics": []
+}
+```
+
+### Error response
+
+A compilation error returns a response containing diagnostic records.
+
+For example:
+
+```json
+{
+  "success": false,
+  "diagnostics": [
+    {
+      "code": "SEM001",
+      "category": "SEMANTIC",
+      "severity": "error",
+      "message": "Undefined variable 'score'",
+      "suggestion": "Declare the variable before using it.",
+      "file": "program.sm",
+      "location": {
+        "line": 3,
+        "column": 10
+      },
+      "sourceLine": "show(score)"
+    }
+  ]
+}
+```
+
+The example illustrates the response structure; actual messages, paths, and positions depend on the source program.
+
+Diagnostic records currently expose these JSON fields:
+
+| Field | Description |
+|---|---|
+| `code` | Diagnostic identifier |
+| `category` | Diagnostic category |
+| `severity` | Severity as a string |
+| `message` | Description of the problem |
+| `suggestion` | Suggested correction |
+| `file` | Source file path, when available |
+| `location` | Line and column, when available |
+| `sourceLine` | Source-line excerpt, when available |
+
+The current JSON CLI does not yet include the complete source range in each diagnostic record. Source ranges are available in the Rust diagnostic and parser-related structures.
+
+The CLI uses a non-zero process exit code when compilation fails or the command-line arguments are invalid.
+
+---
+
 ## Execution Safety
 
 RCompiler includes safeguards to prevent programs from consuming excessive resources.
@@ -440,13 +556,18 @@ These safeguards help prevent infinite loops, excessive recursion, and invalid o
 
 ## Public Rust API
 
-RCompiler exposes a public Rust API for applications that need to compile, validate, and execute Sema programs.
+RCompiler exposes a public Rust API for applications that need to compile, validate, load, and execute Sema programs.
 
-The main entry points are:
+The main entry points include:
 
-- `compile`
-- `compile_with_diagnostics`
-- `run`
+| Function | Purpose |
+|---|---|
+| `compile` | Compile and validate source code |
+| `compile_with_diagnostics` | Compile with structured diagnostics |
+| `compile_file` | Load and compile a source file with imported modules |
+| `compile_file_with_diagnostics` | Load and compile a source file while preserving structured diagnostics |
+| `run` | Compile and execute source code |
+| `run_file` | Load, compile, and execute a source file with imported modules |
 
 ### Installation
 
@@ -469,6 +590,7 @@ It returns:
 - `CompileError::Lexical` for lexical errors.
 - `CompileError::Syntax` for syntax errors.
 - `CompileError::Semantic` for semantic errors.
+- `CompileError::Module` for module-related errors.
 
 Example:
 
@@ -495,15 +617,16 @@ fn main() {
 
 ### 2. `compile_with_diagnostics(source)`
 
-Provides the compilation pipeline while preserving structured diagnostic information.
+Compiles Sema source while preserving structured diagnostic information.
 
 It returns:
 
 - `CompileDiagnosticError::Lexical`
 - `CompileDiagnosticError::Syntax`
 - `CompileDiagnosticError::Semantic`
+- `CompileDiagnosticError::Module`
 
-These errors provide access to structured diagnostic information, including error codes, categories, severity, messages, suggestions, and source locations.
+These errors provide access to diagnostic information, including codes, categories, severity, messages, suggestions, and source information where available.
 
 Example:
 
@@ -534,13 +657,75 @@ fn main() {
                 eprintln!("{}", error.diagnostic());
             }
         }
+
+        Err(CompileDiagnosticError::Module(message)) => {
+            eprintln!("Module error: {}", message);
+        }
+
+        Err(CompileDiagnosticError::LexicalFile { path, error }) => {
+            eprintln!("Lexical error in {}: {}", path.display(), error);
+        }
+
+        Err(CompileDiagnosticError::SyntaxFile { path, error }) => {
+            eprintln!("Syntax error in {}: {}", path.display(), error);
+        }
     }
 }
 ```
 
-Use this function when an application needs to inspect or handle individual compiler errors programmatically.
+Use this function when an application needs to inspect or handle compiler errors programmatically.
 
-### 3. `run(source)`
+### 3. `compile_file(path)`
+
+Loads a Sema source file, resolves its imported modules, and compiles the combined program.
+
+It returns the compiled statements or a `CompileError`.
+
+Example:
+
+```rust
+use rcompiler::compile_file;
+
+fn main() {
+    match compile_file("program.sm") {
+        Ok(statements) => {
+            println!("Compilation successful!");
+            println!("Statements: {}", statements.len());
+        }
+
+        Err(error) => {
+            eprintln!("{}", error);
+        }
+    }
+}
+```
+
+### 4. `compile_file_with_diagnostics(path)`
+
+Provides file-based compilation with structured diagnostic information.
+
+It preserves source file identity for lexical, syntax, and semantic errors originating in imported modules.
+
+Example:
+
+```rust
+use rcompiler::compile_file_with_diagnostics;
+
+fn main() {
+    match compile_file_with_diagnostics("program.sm") {
+        Ok(statements) => {
+            println!("Compilation successful!");
+            println!("{:#?}", statements);
+        }
+
+        Err(error) => {
+            eprintln!("{}", error);
+        }
+    }
+}
+```
+
+### 5. `run(source)`
 
 Compiles and executes a Sema program, returning structured execution events.
 
@@ -572,19 +757,93 @@ fn main() {
 }
 ```
 
+### 6. `run_file(path)`
+
+Loads a Sema source file and its imported modules, compiles the combined program, and executes it.
+
+Example:
+
+```rust
+use rcompiler::run_file;
+
+fn main() {
+    match run_file("program.sm") {
+        Ok(events) => {
+            for event in events {
+                println!("{:?}", event);
+            }
+        }
+
+        Err(error) => {
+            eprintln!("{}", error);
+        }
+    }
+}
+```
+
 The returned events can be consumed by another application, including an educational game.
 
 ### API Design
 
-The public API separates compilation from execution:
-
-| Function | Purpose |
-|---|---|
-| `compile` | Compile and validate source code using the original error API |
-| `compile_with_diagnostics` | Compile with structured diagnostic information |
-| `run` | Compile and execute source code |
+The public API separates compilation from execution and offers both source-string and file-based workflows.
 
 This gives application developers control over how they integrate Sema into their own systems.
+
+---
+
+## Command-Line Interface
+
+RCompiler includes the `sema` executable for checking, building, and running Sema programs.
+
+### Display help
+
+```powershell
+cargo run --bin sema -- --help
+```
+
+### Check a source file
+
+Checks a `.sm` file without executing it.
+
+```powershell
+cargo run --bin sema -- check program.sm
+```
+
+### Build a compiled artifact
+
+Compiles a `.sm` file into a `.sema` artifact.
+
+```powershell
+cargo run --bin sema -- build program.sm
+```
+
+The generated artifact is written alongside the source file using the `.sema` extension.
+
+### Run a source file
+
+```powershell
+cargo run --bin sema -- run program.sm
+```
+
+### Run a compiled artifact
+
+```powershell
+cargo run --bin sema -- run program.sema
+```
+
+The executable displays structured execution events produced by the evaluator.
+
+---
+
+## Compiled Artifacts
+
+RCompiler includes an artifact module for representing compiled programs.
+
+The `sema build` command serializes compiled statements into a JSON-based `.sema` artifact.
+
+The artifact contains a format version and the compiled statements.
+
+Compiled artifacts can be loaded and executed by the `sema run` command without recompiling the original `.sm` source file.
 
 ---
 
@@ -595,13 +854,16 @@ RCompiler is organized into separate Rust modules.
 | File | Responsibility |
 |---|---|
 | `src/lib.rs` | Public compiler and execution API |
-| `src/main.rs` | Executable entry point |
+| `src/main.rs` | `sema` command-line executable |
+| `src/artifact.rs` | Compiled artifact representation and serialization |
 | `src/lexer.rs` | Tokenizes Sema source code |
 | `src/parser.rs` | Parses tokens into statements and expressions |
 | `src/semantic.rs` | Performs semantic validation |
+| `src/module_loader.rs` | Resolves and loads imported modules |
 | `src/evaluator.rs` | Evaluates programs and produces game actions |
 | `src/diagnostics.rs` | Provides shared diagnostic structures and formatting |
-| `tests/` | Contains automated regression and integration tests |
+| `src/bin/sema-diagnostics.rs` | JSON diagnostics command-line executable |
+| `tests/` | Automated regression and integration tests |
 | `SEMA_SPEC.md` | Sema language specification |
 | `LANGUAGE.md` | Language documentation |
 
@@ -622,7 +884,7 @@ cargo build
 ### Run the executable
 
 ```powershell
-cargo run
+cargo run --bin sema -- --help
 ```
 
 ### Run all tests
@@ -652,16 +914,26 @@ RCompiler includes automated tests covering the language-processing pipeline and
 The test suite covers:
 
 - Lexical analysis and invalid input.
+- Token source locations and ranges.
 - Parser syntax and malformed statements.
+- Statement and expression source ranges.
 - Semantic validation and error reporting.
-- Source-location preservation.
+- Exact diagnostic source ranges.
+- Source-file identity in diagnostics.
+- Module loading and module-related errors.
 - Runtime errors.
 - Function and loop execution safety.
 - Compilation pipeline behavior.
 - Structured compiler diagnostics.
 - Public API compilation and execution.
 
-The tests help protect existing language behavior as new features are introduced.
+Regression tests help protect existing language behavior as new features are introduced.
+
+Run the full suite with:
+
+```powershell
+cargo test
+```
 
 ---
 
@@ -679,12 +951,17 @@ The project currently includes:
 - Conditional statements and loops.
 - Movement instructions.
 - Source-aware diagnostics.
+- Structured diagnostic codes and categories.
+- Source ranges with exclusive end positions.
+- File-aware diagnostics for imported modules.
+- Module loading and function qualification.
 - Structured execution events.
 - Execution safety limits.
+- JSON diagnostics output.
 - A public Rust API.
+- File-based compilation and execution.
+- Versioned compiled artifacts.
 - Automated regression and integration tests.
-
-Diagnostic reporting includes structured error information, source excerpts, and caret indicators where source information is available.
 
 Development continues toward a more complete language ecosystem and integration with interactive educational games.
 

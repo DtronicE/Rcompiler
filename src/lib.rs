@@ -9,6 +9,7 @@ pub mod semantic;
 use std::fmt;
 use std::path::{Path, PathBuf};
 
+use diagnostics::Diagnostic;
 use evaluator::GameAction;
 use parser::Statement;
 
@@ -185,6 +186,11 @@ pub fn compile_file(path: impl AsRef<Path>) -> Result<Vec<Statement>, CompileErr
         CompileDiagnosticError::Semantic(errors) => CompileError::Semantic(errors),
         CompileDiagnosticError::Module(message) => CompileError::Module(message),
     })
+}
+
+/// Executes compiled statements and returns a structured runtime diagnostic.
+pub fn evaluate_with_diagnostics(statements: &[Statement]) -> Result<Vec<GameAction>, Diagnostic> {
+    evaluator::evaluate_with_runtime_errors(statements).map_err(|error| error.diagnostic())
 }
 
 /// Compiles and executes Sema source.
