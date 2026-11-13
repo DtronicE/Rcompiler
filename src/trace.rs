@@ -33,6 +33,13 @@ pub struct TimelineEntry {
     pub kind: TimelineEntryKind,
 }
 
+/// A borrowed event or snapshot retrieved from an execution timeline.
+#[derive(Debug, Clone, Copy)]
+pub enum TimelineItem<'a> {
+    Event(&'a ExecutionEvent),
+    Snapshot(&'a RuntimeSnapshot),
+}
+
 /// Ordered runtime events, state snapshots, and their unified timeline.
 #[derive(Debug, Clone, Default)]
 pub struct ExecutionTrace {
@@ -47,10 +54,12 @@ pub struct ExecutionTrace {
 }
 
 impl ExecutionTrace {
+    /// Returns the number of runtime events.
     pub fn len(&self) -> usize {
         self.events.len()
     }
 
+    /// Returns whether the execution produced no runtime events.
     pub fn is_empty(&self) -> bool {
         self.events.is_empty()
     }
@@ -63,6 +72,83 @@ impl ExecutionTrace {
     /// Returns the number of entries in the unified timeline.
     pub fn timeline_len(&self) -> usize {
         self.timeline.len()
+    }
+
+    /// Retrieves a timeline entry using a zero-based position.
+    ///
+    /// The entry's own `sequence` field is one-based.
+    pub fn timeline_entry_at(&self, position: usize) -> Option<&TimelineEntry> {
+        self.timeline.get(position)
+    }
+
+    /// Retrieves the event or snapshot at a zero-based timeline position.
+    ///
+    /// The returned item borrows from this execution trace and does not
+    /// clone the event or runtime state.
+    pub fn item_at(&self, position: usize) -> Option<TimelineItem<'_>> {
+        let entry = self.timeline_entry_at(position)?;
+
+        match entry.kind {
+            TimelineEntryKind::Event { event_sequence } => event_sequence
+                .checked_sub(1)
+                .and_then(|index| self.events.get(index))
+                .map(TimelineItem::Event),
+
+            TimelineEntryKind::Snapshot { snapshot_sequence } => snapshot_sequence
+                .checked_sub(1)
+                .and_then(|index| self.snapshots.get(index))
+                .map(TimelineItem::Snapshot),
+        }
+    }
+
+    /// Retrieves the event at a zero-based timeline position.
+    ///
+    /// Returns `None` if the position is invalid or contains a snapshot.
+    pub fn event_at(&self, position: usize) -> Option<&ExecutionEvent> {
+        match self.item_at(position)? {
+            TimelineItem::Event(event) => Some(event),
+            TimelineItem::Snapshot(_) => None,
+        }
+    }
+
+    /// Retrieves the snapshot at a zero-based timeline position.
+    ///
+    /// Returns `None` if the position is invalid or contains an event.
+    pub fn snapshot_at(&self, position: usize) -> Option<&RuntimeSnapshot> {
+        match self.item_at(position)? {
+            TimelineItem::Snapshot(snapshot) => Some(snapshot),
+            TimelineItem::Event(_) => None,
+        }
+    }
+
+    /// Returns the next valid zero-based timeline position.
+    ///
+    /// Returns `None` if the current position is invalid or is the last
+    /// position in the timeline.
+    pub fn next_position(&self, position: usize) -> Option<usize> {
+        if position >= self.timeline.len() {
+            return None;
+        }
+
+        let next = position.checked_add(1)?;
+
+        if next < self.timeline.len() {
+            Some(next)
+        } else {
+            None
+        }
+    }
+
+    /// Returns the previous valid zero-based timeline position.
+    ///
+    /// Returns `None` if the current position is invalid or is the first
+    /// position in the timeline.
+    pub fn previous_position(&self, position: usize) -> Option<usize> {
+        if position >= self.timeline.len() {
+            return None;
+        }
+
+        position.checked_sub(1)
     }
 }
 
