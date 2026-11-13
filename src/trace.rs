@@ -1,7 +1,7 @@
-use crate::evaluator::{self, GameAction, RuntimeError};
+use crate::evaluator::{self, GameAction, RuntimeError, Value};
 use crate::lexer::SourceLocation;
 use crate::parser::Statement;
-use crate::snapshot::RuntimeSnapshot;
+use crate::snapshot::{ExecutionScope, RuntimeSnapshot};
 
 /// One event produced by an actual runtime execution.
 #[derive(Debug, Clone)]
@@ -119,6 +119,36 @@ impl ExecutionTrace {
             TimelineItem::Snapshot(snapshot) => Some(snapshot),
             TimelineItem::Event(_) => None,
         }
+    }
+
+    /// Retrieves the runtime state snapshot at a timeline position.
+    ///
+    /// Returns `None` if the position is invalid or contains an event.
+    pub fn state_at(&self, position: usize) -> Option<&RuntimeSnapshot> {
+        self.snapshot_at(position)
+    }
+
+    /// Retrieves a variable's value at a timeline position.
+    ///
+    /// Returns `None` if the position contains an event, the snapshot
+    /// does not contain the variable, or the position is invalid.
+    pub fn variable_at(&self, position: usize, name: &str) -> Option<&Value> {
+        self.state_at(position)?.get_variable(name)
+    }
+
+    /// Retrieves the execution scope at a timeline position.
+    ///
+    /// Returns `None` if the position contains an event or is invalid.
+    pub fn scope_at(&self, position: usize) -> Option<&ExecutionScope> {
+        Some(&self.state_at(position)?.scope)
+    }
+
+    /// Retrieves the source location at a timeline position.
+    ///
+    /// Returns `None` if the position contains an event, is invalid,
+    /// or the snapshot has no source location.
+    pub fn location_at(&self, position: usize) -> Option<&SourceLocation> {
+        self.state_at(position)?.location.as_ref()
     }
 
     /// Returns the next valid zero-based timeline position.
