@@ -1,6 +1,7 @@
 use crate::evaluator::{self, GameAction, RuntimeError};
 use crate::lexer::SourceLocation;
 use crate::parser::Statement;
+use crate::snapshot::RuntimeSnapshot;
 
 /// One event produced by an actual runtime execution.
 #[derive(Debug, Clone)]
@@ -15,10 +16,14 @@ pub struct ExecutionEvent {
     pub location: Option<SourceLocation>,
 }
 
-/// Ordered execution history for one program run.
+/// Ordered execution history and runtime state snapshots for one program run.
 #[derive(Debug, Clone, Default)]
 pub struct ExecutionTrace {
+    /// Ordered runtime events.
     pub events: Vec<ExecutionEvent>,
+
+    /// Runtime state captured during execution.
+    pub snapshots: Vec<RuntimeSnapshot>,
 }
 
 impl ExecutionTrace {
@@ -29,14 +34,18 @@ impl ExecutionTrace {
     pub fn is_empty(&self) -> bool {
         self.events.is_empty()
     }
+
+    /// Returns the number of captured runtime snapshots.
+    pub fn snapshot_count(&self) -> usize {
+        self.snapshots.len()
+    }
 }
 
-/// Executes a program and returns its ordered execution trace.
+/// Executes a program and returns its ordered events and runtime snapshots.
 ///
-/// Execution is performed by the existing evaluator. This function does
-/// not implement a second execution engine.
+/// Both are collected by the existing evaluator during actual execution.
 pub fn evaluate_with_trace(statements: &[Statement]) -> Result<ExecutionTrace, RuntimeError> {
-    let actions = evaluator::evaluate_with_runtime_errors(statements)?;
+    let (actions, snapshots) = evaluator::evaluate_with_runtime_snapshots(statements)?;
 
     let events = actions
         .into_iter()
@@ -55,5 +64,5 @@ pub fn evaluate_with_trace(statements: &[Statement]) -> Result<ExecutionTrace, R
         })
         .collect();
 
-    Ok(ExecutionTrace { events })
+    Ok(ExecutionTrace { events, snapshots })
 }

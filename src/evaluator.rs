@@ -3,9 +3,11 @@ use std::collections::{HashMap, HashSet};
 use crate::diagnostics::{Diagnostic, DiagnosticSeverity};
 use crate::lexer::SourceLocation;
 use crate::parser::{Comparison, Direction, Expr, LogicalOperator, Operator, Statement};
+use crate::snapshot::{ExecutionScope, RuntimeSnapshot};
 
 const MAX_EXECUTION_STEPS: usize = 100_000;
 const MAX_CALL_DEPTH: usize = 100;
+
 /// A typed runtime execution error with its original source location.
 #[derive(Debug, Clone, PartialEq)]
 pub struct RuntimeError {
@@ -144,8 +146,11 @@ enum ExecutionFlow {
 
 struct FunctionCallContext<'a> {
     actions: &'a mut Vec<GameAction>,
+    snapshots: &'a mut Vec<RuntimeSnapshot>,
+    collect_snapshots: bool,
     steps: &'a mut usize,
     call_depth: usize,
+    scope: &'a ExecutionScope,
 }
 
 fn unwrap_statement(statement: &Statement) -> &Statement {
@@ -187,15 +192,38 @@ fn attach_locations(actions: &mut [GameAction], start: usize, location: Option<&
     }
 }
 
-pub fn evaluate_with_runtime_errors(
+/// Captures a copy of the current runtime state.
+fn capture_snapshot(
+    snapshots: &mut Vec<RuntimeSnapshot>,
+    variables: &HashMap<String, Value>,
+    constants: &HashSet<String>,
+    scope: &ExecutionScope,
+    location: Option<SourceLocation>,
+) {
+    snapshots.push(RuntimeSnapshot {
+        sequence: snapshots.len() + 1,
+        variables: variables.clone(),
+        constants: constants.clone(),
+        scope: scope.clone(),
+        location,
+    });
+}
+
+/// Executes a program using the shared evaluator.
+///
+/// Snapshot collection is explicitly enabled or disabled by the caller.
+fn execute_program(
     statements: &[Statement],
-) -> Result<Vec<GameAction>, RuntimeError> {
+    collect_snapshots: bool,
+) -> Result<(Vec<GameAction>, Vec<RuntimeSnapshot>), RuntimeError> {
     let mut variables = HashMap::new();
     let mut constants = HashSet::new();
     let mut functions: HashMap<String, Function> = HashMap::new();
 
     let mut actions = Vec::new();
+    let mut snapshots = Vec::new();
     let mut steps = 0;
+    let scope = ExecutionScope::Global;
 
     execute_statements(
         statements,
@@ -203,16 +231,33 @@ pub fn evaluate_with_runtime_errors(
         &mut constants,
         &mut functions,
         &mut actions,
+        &mut snapshots,
+        collect_snapshots,
         &mut steps,
         0,
+        &scope,
     )?;
 
-    Ok(actions)
+    Ok((actions, snapshots))
+}
+
+/// Executes statements and returns runtime actions and state snapshots.
+pub fn evaluate_with_runtime_snapshots(
+    statements: &[Statement],
+) -> Result<(Vec<GameAction>, Vec<RuntimeSnapshot>), RuntimeError> {
+    execute_program(statements, true)
+}
+
+/// Executes compiled statements without collecting runtime snapshots.
+pub fn evaluate_with_runtime_errors(
+    statements: &[Statement],
+) -> Result<Vec<GameAction>, RuntimeError> {
+    execute_program(statements, false).map(|(actions, _)| actions)
 }
 
 /// Executes statements using the legacy String-based error API.
 pub fn evaluate(statements: &[Statement]) -> Result<Vec<GameAction>, String> {
-    evaluate_with_runtime_errors(statements).map_err(|error| error.to_string().into())
+    evaluate_with_runtime_errors(statements).map_err(|error| error.to_string())
 }
 
 fn consume_step(steps: &mut usize) -> Result<(), RuntimeError> {
@@ -233,13 +278,15 @@ fn execute_statements(
     constants: &mut HashSet<String>,
     functions: &mut HashMap<String, Function>,
     actions: &mut Vec<GameAction>,
+    snapshots: &mut Vec<RuntimeSnapshot>,
+    collect_snapshots: bool,
     steps: &mut usize,
     call_depth: usize,
+    scope: &ExecutionScope,
 ) -> Result<ExecutionFlow, RuntimeError> {
     for statement in statements {
         let location = statement_location(statement);
         let statement = unwrap_statement(statement);
-
         let action_start = actions.len();
 
         if let Err(error) = consume_step(steps) {
@@ -268,7 +315,16 @@ fn execute_statements(
                     }
 
                     let result = evaluate_expression(
-                        value, variables, constants, functions, actions, steps, call_depth,
+                        value,
+                        variables,
+                        constants,
+                        functions,
+                        actions,
+                        snapshots,
+                        collect_snapshots,
+                        steps,
+                        call_depth,
+                        scope,
                     )?;
 
                     let existed = variables.contains_key(name);
@@ -303,7 +359,16 @@ fn execute_statements(
                     }
 
                     let result = evaluate_expression(
-                        value, variables, constants, functions, actions, steps, call_depth,
+                        value,
+                        variables,
+                        constants,
+                        functions,
+                        actions,
+                        snapshots,
+                        collect_snapshots,
+                        steps,
+                        call_depth,
+                        scope,
                     )?;
 
                     variables.insert(name.clone(), result.clone());
@@ -325,7 +390,16 @@ fn execute_statements(
                     }
 
                     let index_value = evaluate_expression(
-                        index, variables, constants, functions, actions, steps, call_depth,
+                        index,
+                        variables,
+                        constants,
+                        functions,
+                        actions,
+                        snapshots,
+                        collect_snapshots,
+                        steps,
+                        call_depth,
+                        scope,
                     )?;
 
                     let index = match index_value {
@@ -337,7 +411,16 @@ fn execute_statements(
                     };
 
                     let result = evaluate_expression(
-                        value, variables, constants, functions, actions, steps, call_depth,
+                        value,
+                        variables,
+                        constants,
+                        functions,
+                        actions,
+                        snapshots,
+                        collect_snapshots,
+                        steps,
+                        call_depth,
+                        scope,
                     )?;
 
                     let array = variables
@@ -370,7 +453,16 @@ fn execute_statements(
 
                 Statement::Show(expression) => {
                     let value = evaluate_expression(
-                        expression, variables, constants, functions, actions, steps, call_depth,
+                        expression,
+                        variables,
+                        constants,
+                        functions,
+                        actions,
+                        snapshots,
+                        collect_snapshots,
+                        steps,
+                        call_depth,
+                        scope,
                     )?;
 
                     actions.push(GameAction::Show { value });
@@ -381,7 +473,16 @@ fn execute_statements(
                     distance,
                 } => {
                     let direction_value = evaluate_expression(
-                        direction, variables, constants, functions, actions, steps, call_depth,
+                        direction,
+                        variables,
+                        constants,
+                        functions,
+                        actions,
+                        snapshots,
+                        collect_snapshots,
+                        steps,
+                        call_depth,
+                        scope,
                     )?;
 
                     let direction = match direction_value {
@@ -402,7 +503,16 @@ fn execute_statements(
                     };
 
                     let distance_value = evaluate_expression(
-                        distance, variables, constants, functions, actions, steps, call_depth,
+                        distance,
+                        variables,
+                        constants,
+                        functions,
+                        actions,
+                        snapshots,
+                        collect_snapshots,
+                        steps,
+                        call_depth,
+                        scope,
                     )?;
 
                     let distance = match distance_value {
@@ -428,7 +538,16 @@ fn execute_statements(
                     else_branch,
                 } => {
                     let value = evaluate_expression(
-                        condition, variables, constants, functions, actions, steps, call_depth,
+                        condition,
+                        variables,
+                        constants,
+                        functions,
+                        actions,
+                        snapshots,
+                        collect_snapshots,
+                        steps,
+                        call_depth,
+                        scope,
                     )?;
 
                     let result = match value {
@@ -447,8 +566,11 @@ fn execute_statements(
                             constants,
                             functions,
                             actions,
+                            snapshots,
+                            collect_snapshots,
                             steps,
                             call_depth,
+                            scope,
                         )?
                     } else {
                         execute_statements(
@@ -457,8 +579,11 @@ fn execute_statements(
                             constants,
                             functions,
                             actions,
+                            snapshots,
+                            collect_snapshots,
                             steps,
                             call_depth,
+                            scope,
                         )?
                     };
 
@@ -469,7 +594,16 @@ fn execute_statements(
 
                 Statement::Repeat { count, body } => {
                     let value = evaluate_expression(
-                        count, variables, constants, functions, actions, steps, call_depth,
+                        count,
+                        variables,
+                        constants,
+                        functions,
+                        actions,
+                        snapshots,
+                        collect_snapshots,
+                        steps,
+                        call_depth,
+                        scope,
                     )?;
 
                     let count = match value {
@@ -489,8 +623,27 @@ fn execute_statements(
                             total: count,
                         });
 
+                        if collect_snapshots {
+                            capture_snapshot(
+                                snapshots,
+                                variables,
+                                constants,
+                                scope,
+                                location.clone(),
+                            );
+                        }
+
                         let flow = execute_statements(
-                            body, variables, constants, functions, actions, steps, call_depth,
+                            body,
+                            variables,
+                            constants,
+                            functions,
+                            actions,
+                            snapshots,
+                            collect_snapshots,
+                            steps,
+                            call_depth,
+                            scope,
                         )?;
 
                         if let ExecutionFlow::Return(value) = flow {
@@ -512,7 +665,16 @@ fn execute_statements(
                         consume_step(steps)?;
 
                         let value = evaluate_expression(
-                            condition, variables, constants, functions, actions, steps, call_depth,
+                            condition,
+                            variables,
+                            constants,
+                            functions,
+                            actions,
+                            snapshots,
+                            collect_snapshots,
+                            steps,
+                            call_depth,
+                            scope,
                         )?;
 
                         let result = match value {
@@ -529,11 +691,29 @@ fn execute_statements(
                         }
 
                         iteration += 1;
-
                         actions.push(GameAction::WhileIteration { iteration });
 
+                        if collect_snapshots {
+                            capture_snapshot(
+                                snapshots,
+                                variables,
+                                constants,
+                                scope,
+                                location.clone(),
+                            );
+                        }
+
                         let flow = execute_statements(
-                            body, variables, constants, functions, actions, steps, call_depth,
+                            body,
+                            variables,
+                            constants,
+                            functions,
+                            actions,
+                            snapshots,
+                            collect_snapshots,
+                            steps,
+                            call_depth,
+                            scope,
                         )?;
 
                         if let ExecutionFlow::Return(value) = flow {
@@ -579,9 +759,7 @@ fn execute_statements(
                             Expr::Variable(variable_name) => variable_name.clone(),
                             _ => {
                                 return Err(
-                                    "The first argument of push() must be an array variable"
-                                        .to_string()
-                                        .into(),
+                                    "The first argument of push() must be an array variable".into(),
                                 );
                             }
                         };
@@ -600,8 +778,11 @@ fn execute_statements(
                             constants,
                             functions,
                             actions,
+                            snapshots,
+                            collect_snapshots,
                             steps,
                             call_depth,
+                            scope,
                         )?;
 
                         let array = variables
@@ -628,9 +809,7 @@ fn execute_statements(
                     "remove" => {
                         if arguments.len() != 2 {
                             return Err(
-                                "remove() expects exactly 2 arguments: remove(array, index)"
-                                    .to_string()
-                                    .into(),
+                                "remove() expects exactly 2 arguments: remove(array, index)".into(),
                             );
                         }
 
@@ -639,7 +818,6 @@ fn execute_statements(
                             _ => {
                                 return Err(
                                     "The first argument of remove() must be an array variable"
-                                        .to_string()
                                         .into(),
                                 );
                             }
@@ -659,8 +837,11 @@ fn execute_statements(
                             constants,
                             functions,
                             actions,
+                            snapshots,
+                            collect_snapshots,
                             steps,
                             call_depth,
+                            scope,
                         )?;
 
                         let index = match index_value {
@@ -715,12 +896,16 @@ fn execute_statements(
                             functions,
                             FunctionCallContext {
                                 actions,
+                                snapshots,
+                                collect_snapshots,
                                 steps,
                                 call_depth,
+                                scope,
                             },
                         )?;
                     }
                 },
+
                 Statement::Return(expression) => {
                     if call_depth == 0 {
                         return Err("Return statement can only be used inside a function"
@@ -729,7 +914,16 @@ fn execute_statements(
                     }
 
                     let value = evaluate_expression(
-                        expression, variables, constants, functions, actions, steps, call_depth,
+                        expression,
+                        variables,
+                        constants,
+                        functions,
+                        actions,
+                        snapshots,
+                        collect_snapshots,
+                        steps,
+                        call_depth,
+                        scope,
                     )?;
 
                     return Ok(ExecutionFlow::Return(value));
@@ -747,6 +941,10 @@ fn execute_statements(
                 return Err(error.with_location_if_missing(location.as_ref()).into());
             }
         };
+
+        if collect_snapshots {
+            capture_snapshot(snapshots, variables, constants, scope, location);
+        }
 
         match flow {
             ExecutionFlow::Continue => {}
@@ -769,8 +967,11 @@ fn execute_function_call(
 ) -> Result<Option<Value>, RuntimeError> {
     let FunctionCallContext {
         actions,
+        snapshots,
+        collect_snapshots,
         steps,
         call_depth,
+        scope,
     } = context;
 
     let function = functions
@@ -808,7 +1009,16 @@ fn execute_function_call(
         }
 
         let value = evaluate_expression(
-            argument, variables, constants, functions, actions, steps, call_depth,
+            argument,
+            variables,
+            constants,
+            functions,
+            actions,
+            snapshots,
+            collect_snapshots,
+            steps,
+            call_depth,
+            scope,
         )?;
 
         local_variables.insert(parameter.clone(), value);
@@ -818,14 +1028,21 @@ fn execute_function_call(
         name: name.to_string(),
     });
 
+    let function_scope = ExecutionScope::Function {
+        name: name.to_string(),
+    };
+
     let flow = execute_statements(
         &function.body,
         &mut local_variables,
         constants,
         functions,
         actions,
+        snapshots,
+        collect_snapshots,
         steps,
         call_depth + 1,
+        &function_scope,
     )?;
 
     let returned_value = match flow {
@@ -854,8 +1071,11 @@ fn evaluate_expression(
     constants: &HashSet<String>,
     functions: &mut HashMap<String, Function>,
     actions: &mut Vec<GameAction>,
+    snapshots: &mut Vec<RuntimeSnapshot>,
+    collect_snapshots: bool,
     steps: &mut usize,
     call_depth: usize,
+    scope: &ExecutionScope,
 ) -> Result<Value, RuntimeError> {
     match expression {
         Expr::Located {
@@ -863,7 +1083,16 @@ fn evaluate_expression(
             location,
             ..
         } => evaluate_expression(
-            expression, variables, constants, functions, actions, steps, call_depth,
+            expression,
+            variables,
+            constants,
+            functions,
+            actions,
+            snapshots,
+            collect_snapshots,
+            steps,
+            call_depth,
+            scope,
         )
         .map_err(|error| error.with_location_if_missing(Some(location)).into()),
 
@@ -889,7 +1118,16 @@ fn evaluate_expression(
 
             for element in elements {
                 values.push(evaluate_expression(
-                    element, variables, constants, functions, actions, steps, call_depth,
+                    element,
+                    variables,
+                    constants,
+                    functions,
+                    actions,
+                    snapshots,
+                    collect_snapshots,
+                    steps,
+                    call_depth,
+                    scope,
                 )?);
             }
 
@@ -898,11 +1136,29 @@ fn evaluate_expression(
 
         Expr::Index { array, index } => {
             let array_value = evaluate_expression(
-                array, variables, constants, functions, actions, steps, call_depth,
+                array,
+                variables,
+                constants,
+                functions,
+                actions,
+                snapshots,
+                collect_snapshots,
+                steps,
+                call_depth,
+                scope,
             )?;
 
             let index_value = evaluate_expression(
-                index, variables, constants, functions, actions, steps, call_depth,
+                index,
+                variables,
+                constants,
+                functions,
+                actions,
+                snapshots,
+                collect_snapshots,
+                steps,
+                call_depth,
+                scope,
             )?;
 
             let index = match index_value {
@@ -941,8 +1197,11 @@ fn evaluate_expression(
                     constants,
                     functions,
                     actions,
+                    snapshots,
+                    collect_snapshots,
                     steps,
                     call_depth,
+                    scope,
                 )?;
 
                 match value {
@@ -969,8 +1228,11 @@ fn evaluate_expression(
                     functions,
                     FunctionCallContext {
                         actions,
+                        snapshots,
+                        collect_snapshots,
                         steps,
                         call_depth,
+                        scope,
                     },
                 )?;
 
@@ -984,11 +1246,29 @@ fn evaluate_expression(
             right,
         } => {
             let left_value = evaluate_expression(
-                left, variables, constants, functions, actions, steps, call_depth,
+                left,
+                variables,
+                constants,
+                functions,
+                actions,
+                snapshots,
+                collect_snapshots,
+                steps,
+                call_depth,
+                scope,
             )?;
 
             let right_value = evaluate_expression(
-                right, variables, constants, functions, actions, steps, call_depth,
+                right,
+                variables,
+                constants,
+                functions,
+                actions,
+                snapshots,
+                collect_snapshots,
+                steps,
+                call_depth,
+                scope,
             )?;
 
             match (left_value, right_value) {
@@ -1020,11 +1300,29 @@ fn evaluate_expression(
             right,
         } => {
             let left_value = evaluate_expression(
-                left, variables, constants, functions, actions, steps, call_depth,
+                left,
+                variables,
+                constants,
+                functions,
+                actions,
+                snapshots,
+                collect_snapshots,
+                steps,
+                call_depth,
+                scope,
             )?;
 
             let right_value = evaluate_expression(
-                right, variables, constants, functions, actions, steps, call_depth,
+                right,
+                variables,
+                constants,
+                functions,
+                actions,
+                snapshots,
+                collect_snapshots,
+                steps,
+                call_depth,
+                scope,
             )?;
 
             let result = match (&left_value, &right_value) {
@@ -1073,7 +1371,16 @@ fn evaluate_expression(
             right,
         } => {
             let left_value = evaluate_expression(
-                left, variables, constants, functions, actions, steps, call_depth,
+                left,
+                variables,
+                constants,
+                functions,
+                actions,
+                snapshots,
+                collect_snapshots,
+                steps,
+                call_depth,
+                scope,
             )?;
 
             let left_boolean = match left_value {
@@ -1091,7 +1398,16 @@ fn evaluate_expression(
 
                 _ => {
                     let right_value = evaluate_expression(
-                        right, variables, constants, functions, actions, steps, call_depth,
+                        right,
+                        variables,
+                        constants,
+                        functions,
+                        actions,
+                        snapshots,
+                        collect_snapshots,
+                        steps,
+                        call_depth,
+                        scope,
                     )?;
 
                     match right_value {
@@ -1106,7 +1422,16 @@ fn evaluate_expression(
 
         Expr::Not(expression) => {
             let value = evaluate_expression(
-                expression, variables, constants, functions, actions, steps, call_depth,
+                expression,
+                variables,
+                constants,
+                functions,
+                actions,
+                snapshots,
+                collect_snapshots,
+                steps,
+                call_depth,
+                scope,
             )?;
 
             match value {

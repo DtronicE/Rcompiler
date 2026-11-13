@@ -5,6 +5,7 @@ pub mod lexer;
 pub mod module_loader;
 pub mod parser;
 pub mod semantic;
+pub mod snapshot;
 pub mod trace;
 
 use std::fmt;
@@ -14,6 +15,7 @@ use diagnostics::Diagnostic;
 use evaluator::GameAction;
 use parser::Statement;
 
+pub use snapshot::{ExecutionScope, RuntimeSnapshot};
 pub use trace::{ExecutionEvent, ExecutionTrace, evaluate_with_trace};
 
 #[derive(Debug)]
