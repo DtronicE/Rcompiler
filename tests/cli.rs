@@ -264,3 +264,30 @@ fn cli_rejects_invalid_compiled_artifacts() {
 
     assert!(stderr.contains("Could not load compiled artifact"));
 }
+
+#[test]
+fn cli_rejects_unsupported_compiled_artifact_versions() {
+    let project = TestProject::new();
+
+    project.write_file(
+        "unsupported.sema",
+        r#"
+        {
+            "format_version": 999,
+            "statements": []
+        }
+        "#,
+    );
+
+    let output = run_cli(&["run", "unsupported.sema"], &project.directory);
+
+    assert!(
+        !output.status.success(),
+        "CLI should reject unsupported artifact versions"
+    );
+
+    let stderr = String::from_utf8_lossy(&output.stderr);
+
+    assert!(stderr.contains("Could not load compiled artifact"));
+    assert!(stderr.contains("999"));
+}
