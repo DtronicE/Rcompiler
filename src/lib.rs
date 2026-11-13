@@ -5,6 +5,7 @@ pub mod lexer;
 pub mod module_loader;
 pub mod parser;
 pub mod semantic;
+pub mod trace;
 
 use std::fmt;
 use std::path::{Path, PathBuf};
@@ -12,6 +13,8 @@ use std::path::{Path, PathBuf};
 use diagnostics::Diagnostic;
 use evaluator::GameAction;
 use parser::Statement;
+
+pub use trace::{ExecutionEvent, ExecutionTrace, evaluate_with_trace};
 
 #[derive(Debug)]
 pub enum CompileDiagnosticError {
