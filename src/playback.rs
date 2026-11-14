@@ -1,3 +1,4 @@
+use crate::breakpoint::BreakpointSet;
 use crate::snapshot::RuntimeSnapshot;
 use crate::trace::{ExecutionTrace, TimelineItem};
 
@@ -109,6 +110,33 @@ impl TracePlayback {
         self.status = PlaybackStatus::Paused;
 
         Some(previous_position)
+    }
+
+    /// Moves to the next breakpoint in the recorded execution trace.
+    ///
+    /// The search begins strictly after the current position. If playback
+    /// has no current position, searching begins at the start of the trace.
+    ///
+    /// When a breakpoint is found, playback moves to its timeline position
+    /// and pauses. If no breakpoint is found, the current position is
+    /// preserved and playback remains paused.
+    ///
+    /// Returns the matching zero-based timeline position, or `None`.
+    pub fn continue_to_breakpoint(
+        &mut self,
+        trace: &ExecutionTrace,
+        breakpoints: &BreakpointSet,
+    ) -> Option<usize> {
+        let next_position = breakpoints.next_position_after(trace, self.position);
+
+        self.status = PlaybackStatus::Paused;
+
+        if let Some(position) = next_position {
+            self.position = Some(position);
+            Some(position)
+        } else {
+            None
+        }
     }
 
     /// Resets playback to the beginning without changing the trace.

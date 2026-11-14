@@ -1,4 +1,5 @@
 pub mod artifact;
+pub mod breakpoint;
 pub mod diagnostics;
 pub mod evaluator;
 pub mod event_category;
@@ -17,6 +18,7 @@ use diagnostics::Diagnostic;
 use evaluator::GameAction;
 use parser::Statement;
 
+pub use breakpoint::{Breakpoint, BreakpointSet};
 pub use event_category::ExecutionEventCategory;
 pub use playback::{PlaybackStatus, TracePlayback};
 pub use snapshot::{ExecutionScope, RuntimeSnapshot};
