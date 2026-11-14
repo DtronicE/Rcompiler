@@ -4,6 +4,7 @@ pub mod evaluator;
 pub mod lexer;
 pub mod module_loader;
 pub mod parser;
+pub mod playback;
 pub mod semantic;
 pub mod snapshot;
 pub mod trace;
@@ -15,6 +16,7 @@ use diagnostics::Diagnostic;
 use evaluator::GameAction;
 use parser::Statement;
 
+pub use playback::{PlaybackStatus, TracePlayback};
 pub use snapshot::{ExecutionScope, RuntimeSnapshot};
 pub use trace::{ExecutionEvent, ExecutionTrace, evaluate_with_trace};
 
