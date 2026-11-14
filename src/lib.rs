@@ -1,6 +1,7 @@
 pub mod artifact;
 pub mod diagnostics;
 pub mod evaluator;
+pub mod event_category;
 pub mod lexer;
 pub mod module_loader;
 pub mod parser;
@@ -16,6 +17,7 @@ use diagnostics::Diagnostic;
 use evaluator::GameAction;
 use parser::Statement;
 
+pub use event_category::ExecutionEventCategory;
 pub use playback::{PlaybackStatus, TracePlayback};
 pub use snapshot::{ExecutionScope, RuntimeSnapshot};
 pub use trace::{ExecutionEvent, ExecutionTrace, evaluate_with_trace};
