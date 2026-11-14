@@ -69,7 +69,7 @@ impl ExecutionTrace {
         self.snapshots.len()
     }
 
-    /// Returns the number of entries in the unified timeline.
+    /// Returns the number of entries in the unified execution timeline.
     pub fn timeline_len(&self) -> usize {
         self.timeline.len()
     }
@@ -103,7 +103,7 @@ impl ExecutionTrace {
 
     /// Retrieves the event at a zero-based timeline position.
     ///
-    /// Returns `None` if the position is invalid or contains a snapshot.
+    /// Returns None if the position is invalid or contains a snapshot.
     pub fn event_at(&self, position: usize) -> Option<&ExecutionEvent> {
         match self.item_at(position)? {
             TimelineItem::Event(event) => Some(event),
@@ -113,7 +113,7 @@ impl ExecutionTrace {
 
     /// Retrieves the snapshot at a zero-based timeline position.
     ///
-    /// Returns `None` if the position is invalid or contains an event.
+    /// Returns None if the position is invalid or contains an event.
     pub fn snapshot_at(&self, position: usize) -> Option<&RuntimeSnapshot> {
         match self.item_at(position)? {
             TimelineItem::Snapshot(snapshot) => Some(snapshot),
@@ -123,14 +123,14 @@ impl ExecutionTrace {
 
     /// Retrieves the runtime state snapshot at a timeline position.
     ///
-    /// Returns `None` if the position is invalid or contains an event.
+    /// Returns None if the position is invalid or contains an event.
     pub fn state_at(&self, position: usize) -> Option<&RuntimeSnapshot> {
         self.snapshot_at(position)
     }
 
     /// Retrieves a variable's value at a timeline position.
     ///
-    /// Returns `None` if the position contains an event, the snapshot
+    /// Returns None if the position contains an event, the snapshot
     /// does not contain the variable, or the position is invalid.
     pub fn variable_at(&self, position: usize, name: &str) -> Option<&Value> {
         self.state_at(position)?.get_variable(name)
@@ -138,14 +138,14 @@ impl ExecutionTrace {
 
     /// Retrieves the execution scope at a timeline position.
     ///
-    /// Returns `None` if the position contains an event or is invalid.
+    /// Returns None if the position contains an event or is invalid.
     pub fn scope_at(&self, position: usize) -> Option<&ExecutionScope> {
         Some(&self.state_at(position)?.scope)
     }
 
     /// Retrieves the source location at a timeline position.
     ///
-    /// Returns `None` if the position contains an event, is invalid,
+    /// Returns None if the position contains an event, is invalid,
     /// or the snapshot has no source location.
     pub fn location_at(&self, position: usize) -> Option<&SourceLocation> {
         self.state_at(position)?.location.as_ref()
@@ -153,7 +153,7 @@ impl ExecutionTrace {
 
     /// Returns the next valid zero-based timeline position.
     ///
-    /// Returns `None` if the current position is invalid or is the last
+    /// Returns None if the current position is invalid or is the last
     /// position in the timeline.
     pub fn next_position(&self, position: usize) -> Option<usize> {
         if position >= self.timeline.len() {
@@ -171,7 +171,7 @@ impl ExecutionTrace {
 
     /// Returns the previous valid zero-based timeline position.
     ///
-    /// Returns `None` if the current position is invalid or is the first
+    /// Returns None if the current position is invalid or is the first
     /// position in the timeline.
     pub fn previous_position(&self, position: usize) -> Option<usize> {
         if position >= self.timeline.len() {
@@ -189,7 +189,10 @@ impl ExecutionTrace {
 ///
 /// Snapshots sharing the same event position retain their original
 /// snapshot sequence.
-fn build_timeline(events: &[ExecutionEvent], snapshots: &[RuntimeSnapshot]) -> Vec<TimelineEntry> {
+pub(crate) fn build_timeline(
+    events: &[ExecutionEvent],
+    snapshots: &[RuntimeSnapshot],
+) -> Vec<TimelineEntry> {
     let mut timeline = Vec::with_capacity(events.len() + snapshots.len());
     let mut snapshot_index = 0;
 

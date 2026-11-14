@@ -5,9 +5,11 @@ pub mod diagnostics;
 pub mod evaluator;
 pub mod event_category;
 pub mod lexer;
+pub mod live_debugger;
 pub mod module_loader;
 pub mod parser;
 pub mod playback;
+pub mod runtime_session;
 pub mod semantic;
 pub mod snapshot;
 pub mod trace;
@@ -25,7 +27,9 @@ pub use breakpoint::{
 };
 pub use debugger::DebuggerSession;
 pub use event_category::ExecutionEventCategory;
+pub use live_debugger::LiveDebuggerSession;
 pub use playback::{PlaybackStatus, TracePlayback};
+pub use runtime_session::{ExecutionFrame, RuntimeFrameKind, RuntimeSession, RuntimeSessionStatus};
 pub use snapshot::{ExecutionScope, RuntimeSnapshot};
 pub use trace::{ExecutionEvent, ExecutionTrace, evaluate_with_trace};
 
