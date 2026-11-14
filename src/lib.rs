@@ -18,7 +18,11 @@ use diagnostics::Diagnostic;
 use evaluator::GameAction;
 use parser::Statement;
 
-pub use breakpoint::{Breakpoint, BreakpointSet};
+pub use breakpoint::{
+    Breakpoint, BreakpointGroupInfo, BreakpointHit, BreakpointHitKind, BreakpointId,
+    BreakpointInfo, BreakpointSet, DEFAULT_BREAKPOINT_GROUP, ValueComparison,
+};
+
 pub use event_category::ExecutionEventCategory;
 pub use playback::{PlaybackStatus, TracePlayback};
 pub use snapshot::{ExecutionScope, RuntimeSnapshot};
