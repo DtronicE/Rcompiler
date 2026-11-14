@@ -1,7 +1,8 @@
 use crate::evaluator::Value;
 use crate::event_category::ExecutionEventCategory;
-use crate::snapshot::RuntimeSnapshot;
-use crate::trace::{ExecutionEvent, ExecutionTrace, TimelineEntryKind};
+use crate::lexer::SourceLocation;
+use crate::snapshot::{ExecutionScope, RuntimeSnapshot};
+use crate::trace::{ExecutionEvent, ExecutionTrace, TimelineEntryKind, TimelineItem};
 
 /// Comparison operations supported by variable-value breakpoints.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -66,6 +67,45 @@ pub enum Breakpoint {
         comparison: ValueComparison,
         value: Value,
     },
+}
+
+/// Describes what matched a breakpoint at a particular timeline position.
+#[derive(Debug, Clone, PartialEq)]
+pub enum BreakpointHitKind {
+    /// An execution event matched a source-line, source-location,
+    /// or event-category breakpoint.
+    Event {
+        category: ExecutionEventCategory,
+        location: Option<SourceLocation>,
+    },
+
+    /// A runtime snapshot matched a variable-value breakpoint.
+    VariableValue {
+        name: String,
+        comparison: ValueComparison,
+        actual: Value,
+        expected: Value,
+        scope: ExecutionScope,
+        location: Option<SourceLocation>,
+    },
+}
+
+/// Information about one breakpoint matching one timeline position.
+#[derive(Debug, Clone, PartialEq)]
+pub struct BreakpointHit {
+    /// Zero-based index of the breakpoint in its BreakpointSet.
+    ///
+    /// This index reflects the set's current registration order.
+    pub breakpoint_index: usize,
+
+    /// The configured breakpoint rule that matched.
+    pub breakpoint: Breakpoint,
+
+    /// Original zero-based position in the execution timeline.
+    pub position: usize,
+
+    /// Details about the matching event or runtime snapshot.
+    pub kind: BreakpointHitKind,
 }
 
 impl Breakpoint {
@@ -175,6 +215,91 @@ impl BreakpointSet {
         self.breakpoints
             .iter()
             .any(|breakpoint| breakpoint.matches_snapshot(snapshot))
+    }
+
+    /// Returns every breakpoint matching one timeline position.
+    ///
+    /// Multiple breakpoints may match the same event or snapshot.
+    /// Results retain breakpoint registration order.
+    ///
+    /// Returns an empty vector for an invalid position.
+    pub fn hits_at(&self, trace: &ExecutionTrace, position: usize) -> Vec<BreakpointHit> {
+        let Some(item) = trace.item_at(position) else {
+            return Vec::new();
+        };
+
+        match item {
+            TimelineItem::Event(event) => self
+                .breakpoints
+                .iter()
+                .enumerate()
+                .filter_map(|(breakpoint_index, breakpoint)| {
+                    if !breakpoint.matches_event(event) {
+                        return None;
+                    }
+
+                    Some(BreakpointHit {
+                        breakpoint_index,
+                        breakpoint: breakpoint.clone(),
+                        position,
+                        kind: BreakpointHitKind::Event {
+                            category: event.category(),
+                            location: event.location.clone(),
+                        },
+                    })
+                })
+                .collect(),
+
+            TimelineItem::Snapshot(snapshot) => self
+                .breakpoints
+                .iter()
+                .enumerate()
+                .filter_map(|(breakpoint_index, breakpoint)| {
+                    let Breakpoint::VariableValue {
+                        name,
+                        comparison,
+                        value: expected,
+                    } = breakpoint
+                    else {
+                        return None;
+                    };
+
+                    let actual = snapshot.get_variable(name)?;
+
+                    if !comparison.matches(actual, expected) {
+                        return None;
+                    }
+
+                    Some(BreakpointHit {
+                        breakpoint_index,
+                        breakpoint: breakpoint.clone(),
+                        position,
+                        kind: BreakpointHitKind::VariableValue {
+                            name: name.clone(),
+                            comparison: *comparison,
+                            actual: actual.clone(),
+                            expected: expected.clone(),
+                            scope: snapshot.scope.clone(),
+                            location: snapshot.location.clone(),
+                        },
+                    })
+                })
+                .collect(),
+        }
+    }
+
+    /// Returns every breakpoint hit in timeline order.
+    ///
+    /// When multiple breakpoints match one position, each hit is included
+    /// in breakpoint registration order.
+    pub fn matching_hits(&self, trace: &ExecutionTrace) -> Vec<BreakpointHit> {
+        let mut hits = Vec::new();
+
+        for position in 0..trace.timeline_len() {
+            hits.extend(self.hits_at(trace, position));
+        }
+
+        hits
     }
 
     /// Returns original zero-based timeline positions matching breakpoints.

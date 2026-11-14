@@ -1,4 +1,4 @@
-use crate::breakpoint::BreakpointSet;
+use crate::breakpoint::{BreakpointHit, BreakpointSet};
 use crate::snapshot::RuntimeSnapshot;
 use crate::trace::{ExecutionTrace, TimelineItem};
 
@@ -136,6 +136,24 @@ impl TracePlayback {
             Some(position)
         } else {
             None
+        }
+    }
+
+    /// Returns all breakpoint hits at the current timeline position.
+    ///
+    /// Multiple configured breakpoints can match the same entry.
+    /// This method does not change playback position or status.
+    ///
+    /// Returns an empty vector if playback has no current position or
+    /// the current position does not match any configured breakpoint.
+    pub fn current_breakpoint_hits(
+        &self,
+        trace: &ExecutionTrace,
+        breakpoints: &BreakpointSet,
+    ) -> Vec<BreakpointHit> {
+        match self.position {
+            Some(position) => breakpoints.hits_at(trace, position),
+            None => Vec::new(),
         }
     }
 
