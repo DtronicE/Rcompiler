@@ -1,5 +1,6 @@
 pub mod artifact;
 pub mod breakpoint;
+pub mod debugger;
 pub mod diagnostics;
 pub mod evaluator;
 pub mod event_category;
@@ -22,7 +23,7 @@ pub use breakpoint::{
     Breakpoint, BreakpointGroupInfo, BreakpointHit, BreakpointHitKind, BreakpointId,
     BreakpointInfo, BreakpointSet, DEFAULT_BREAKPOINT_GROUP, ValueComparison,
 };
-
+pub use debugger::DebuggerSession;
 pub use event_category::ExecutionEventCategory;
 pub use playback::{PlaybackStatus, TracePlayback};
 pub use snapshot::{ExecutionScope, RuntimeSnapshot};
