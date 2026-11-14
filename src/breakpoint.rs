@@ -1,5 +1,52 @@
+use crate::evaluator::Value;
 use crate::event_category::ExecutionEventCategory;
+use crate::snapshot::RuntimeSnapshot;
 use crate::trace::{ExecutionEvent, ExecutionTrace, TimelineEntryKind};
+
+/// Comparison operations supported by variable-value breakpoints.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ValueComparison {
+    Equal,
+    NotEqual,
+    Less,
+    LessEqual,
+    Greater,
+    GreaterEqual,
+}
+
+impl ValueComparison {
+    /// Compares an actual runtime value with the expected value.
+    ///
+    /// Equality and inequality support every SEMA value type.
+    /// Relational comparisons support numbers only. Incompatible types
+    /// return false rather than producing a runtime error.
+    pub fn matches(&self, actual: &Value, expected: &Value) -> bool {
+        match self {
+            ValueComparison::Equal => actual == expected,
+            ValueComparison::NotEqual => actual != expected,
+
+            ValueComparison::Less => match (actual, expected) {
+                (Value::Number(left), Value::Number(right)) => left < right,
+                _ => false,
+            },
+
+            ValueComparison::LessEqual => match (actual, expected) {
+                (Value::Number(left), Value::Number(right)) => left <= right,
+                _ => false,
+            },
+
+            ValueComparison::Greater => match (actual, expected) {
+                (Value::Number(left), Value::Number(right)) => left > right,
+                _ => false,
+            },
+
+            ValueComparison::GreaterEqual => match (actual, expected) {
+                (Value::Number(left), Value::Number(right)) => left >= right,
+                _ => false,
+            },
+        }
+    }
+}
 
 /// A condition that can stop navigation through a recorded execution trace.
 #[derive(Debug, Clone, PartialEq)]
@@ -12,10 +59,19 @@ pub enum Breakpoint {
 
     /// Matches events belonging to a runtime event category.
     Category { category: ExecutionEventCategory },
+
+    /// Matches snapshots where a variable satisfies the requested comparison.
+    VariableValue {
+        name: String,
+        comparison: ValueComparison,
+        value: Value,
+    },
 }
 
 impl Breakpoint {
     /// Returns whether an execution event matches this breakpoint.
+    ///
+    /// Variable-value breakpoints match snapshots, not events.
     pub fn matches_event(&self, event: &ExecutionEvent) -> bool {
         match self {
             Breakpoint::SourceLine { line } => event
@@ -29,6 +85,25 @@ impl Breakpoint {
                 .is_some_and(|location| location.line == *line && location.column == *column),
 
             Breakpoint::Category { category } => event.category() == *category,
+
+            Breakpoint::VariableValue { .. } => false,
+        }
+    }
+
+    /// Returns whether a runtime snapshot matches this breakpoint.
+    ///
+    /// Event-based breakpoints do not match snapshots.
+    pub fn matches_snapshot(&self, snapshot: &RuntimeSnapshot) -> bool {
+        match self {
+            Breakpoint::VariableValue {
+                name,
+                comparison,
+                value,
+            } => snapshot
+                .get_variable(name)
+                .is_some_and(|actual| comparison.matches(actual, value)),
+
+            _ => false,
         }
     }
 }
@@ -95,26 +170,43 @@ impl BreakpointSet {
             .any(|breakpoint| breakpoint.matches_event(event))
     }
 
+    /// Returns whether any configured breakpoint matches a snapshot.
+    pub fn matches_snapshot(&self, snapshot: &RuntimeSnapshot) -> bool {
+        self.breakpoints
+            .iter()
+            .any(|breakpoint| breakpoint.matches_snapshot(snapshot))
+    }
+
     /// Returns original zero-based timeline positions matching breakpoints.
     ///
-    /// Snapshot entries are excluded because breakpoints match actual
-    /// execution events. Multiple events at the same source location
-    /// produce multiple matching positions.
+    /// Event breakpoints are checked against events. Variable-value
+    /// breakpoints are checked against snapshots. Multiple matching entries
+    /// are preserved in their original timeline order.
     pub fn matching_positions(&self, trace: &ExecutionTrace) -> Vec<usize> {
         trace
             .timeline
             .iter()
             .enumerate()
             .filter_map(|(position, entry)| {
-                let TimelineEntryKind::Event { event_sequence } = &entry.kind else {
-                    return None;
+                let matches = match &entry.kind {
+                    TimelineEntryKind::Event { event_sequence } => {
+                        let event = event_sequence
+                            .checked_sub(1)
+                            .and_then(|index| trace.events.get(index))?;
+
+                        self.matches_event(event)
+                    }
+
+                    TimelineEntryKind::Snapshot { snapshot_sequence } => {
+                        let snapshot = snapshot_sequence
+                            .checked_sub(1)
+                            .and_then(|index| trace.snapshots.get(index))?;
+
+                        self.matches_snapshot(snapshot)
+                    }
                 };
 
-                let event = event_sequence
-                    .checked_sub(1)
-                    .and_then(|index| trace.events.get(index))?;
-
-                self.matches_event(event).then_some(position)
+                matches.then_some(position)
             })
             .collect()
     }
@@ -133,21 +225,8 @@ impl BreakpointSet {
             None => 0,
         };
 
-        trace
-            .timeline
-            .iter()
-            .enumerate()
-            .skip(start)
-            .find_map(|(position, entry)| {
-                let TimelineEntryKind::Event { event_sequence } = &entry.kind else {
-                    return None;
-                };
-
-                let event = event_sequence
-                    .checked_sub(1)
-                    .and_then(|index| trace.events.get(index))?;
-
-                self.matches_event(event).then_some(position)
-            })
+        self.matching_positions(trace)
+            .into_iter()
+            .find(|position| *position >= start)
     }
 }
