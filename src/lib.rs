@@ -12,6 +12,7 @@ pub mod playback;
 pub mod runtime_session;
 pub mod semantic;
 pub mod snapshot;
+pub mod studio_protocol;
 pub mod trace;
 pub mod visualization;
 
