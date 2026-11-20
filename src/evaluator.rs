@@ -284,7 +284,7 @@ fn execute_statements(
         let action_start = actions.len();
 
         if let Err(error) = consume_step(steps) {
-            return Err(error.with_location_if_missing(location.as_ref()).into());
+            return Err(error.with_location_if_missing(location.as_ref()));
         }
 
         let result = (|| -> Result<ExecutionFlow, RuntimeError> {
@@ -925,7 +925,7 @@ fn execute_statements(
         let flow = match result {
             Ok(flow) => flow,
             Err(error) => {
-                return Err(error.with_location_if_missing(location.as_ref()).into());
+                return Err(error.with_location_if_missing(location.as_ref()));
             }
         };
 
@@ -1086,7 +1086,7 @@ fn evaluate_expression(
             call_depth,
             scope,
         )
-        .map_err(|error| error.with_location_if_missing(Some(location)).into()),
+        .map_err(|error| error.with_location_if_missing(Some(location))),
 
         Expr::Number(number) => Ok(Value::Number(*number)),
         Expr::String(string) => Ok(Value::String(string.clone())),
