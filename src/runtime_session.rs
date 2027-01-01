@@ -324,11 +324,11 @@ impl RuntimeSession {
             self.capture_snapshot();
         }
 
-        if let Some(pending_return) = self.pending_return.take() {
-            if let Err(error) = self.unwind_return(pending_return) {
-                self.fail(error);
-                return self.status;
-            }
+        if let Some(pending_return) = self.pending_return.take()
+            && let Err(error) = self.unwind_return(pending_return)
+        {
+            self.fail(error);
+            return self.status;
         }
 
         match self.advance_exhausted_frames() {
